@@ -17,7 +17,7 @@ namespace SpiritIslandCardSearch
     [BepInPlugin(Id, "Spirit Island Card Search", Version)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Id = "yeshjho.spiritisland.cardsearch", Version = "1.0.0";
+        public const string Id = "yeshjho.spiritisland.cardsearch", Version = "1.0.1";
 
         internal static ManualLogSource Log;
         /// <summary>The boxes beside the search bar: what else is among the power cards, and whether the aspects are among the spirits.</summary>

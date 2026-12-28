@@ -7,10 +7,13 @@ Steam판 Spirit Island(정령섬)에 넣는 비공식 플러그인 모음입니�
 | 플러그인 | 하는 일 |
 | --- | --- |
 | [카드 도감 검색](#카드-도감-검색) (`SpiritIslandCardSearch`) | 카드 도감에 검색 바를 넣습니다. 한국어, 초성, 영어로 찾을 수 있습니다. |
+| 메인 메뉴 스킵 (`YeshjhoMainMenuAnimationSkipPlugin`) | 메인 메뉴의 시작 애니메이션을 건너뜁니다. |
 
 ## 설치
 
-1. [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.5)의 `BepInEx_win_x64_5.4.23.5.zip`을 받아 게임 폴더에 풉니다. 한글 패치를 쓰고 있다면 이미 있으니 건너뜁니다.
+한글 패치를 쓰고 있다면 게임을 켤 때 새로 나온 플러그인을 설치할지 물어봅니다. 직접 넣으려면 이렇게 합니다.
+
+1. [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.5)의 `BepInEx_win_x64_5.4.23.5.zip`을 받아 게임 폴더에 풉니다. 이미 있으면 건너뜁니다.
 2. [릴리스](../../releases)에서 원하는 플러그인의 zip을 받아 역시 게임 폴더에 풉니다. `BepInEx` 폴더를 합칠지 물으면 합칩니다.
 3. 게임을 켭니다.
 
@@ -27,7 +30,12 @@ Steam판 Spirit Island(정령섬)에 넣는 비공식 플러그인 모음입니�
 
 ## 업데이트
 
-새 버전이 나오면 [릴리스](../../releases)에서 zip을 받아 같은 방법으로 덮어씁니다.
+게임을 켤 때 새 버전과 새로 나온 플러그인이 있는지 한 번 확인하고, 있으면 무엇을 설치할지 물어봅니다.
+
+- 새로 나온 플러그인 때문에 묻는 것은 플러그인마다 한 번입니다. 지운 플러그인은 다시 생기지 않습니다.
+- 설정은 `BepInEx\config\yeshjho.spiritisland.ko.updater.cfg`에 있습니다. `Ask = false`로 바꾸면 업데이트는 묻지 않고 바로 하고, `Skip`에 적은 플러그인은 건드리지 않습니다.
+- 자동 업데이트를 끄려면 `BepInEx\patchers\SpiritIslandKoUpdater.dll`을 지웁니다. 플러그인은 그대로 작동합니다.
+- 업데이터는 GitHub에 있는 파일을 내려받기만 합니다. 컴퓨터나 게임의 정보는 보내지 않습니다.
 
 ## 지우기
 
