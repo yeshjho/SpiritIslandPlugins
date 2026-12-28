@@ -1,0 +1,9 @@
+[yeshjho.spiritisland.cardsearch]
+file: SpiritIslandCardSearch.dll
+name: 카드 도감 검색
+about: 카드 도감에 검색 바를 넣습니다. 한국어, 초성, 영어로 찾을 수 있습니다.
+offer: yes
+version: 1.0.0
+zip: https://github.com/yeshjho/SpiritIslandPlugins/releases/download/cardsearch-1.0.0/SpiritIslandCardSearch.zip
+sha256: 5c1ceb0f31f72358aeca5e14ceb3565e6243110e67fd292aa87b22ec1e38c575
+1.0.0: - 처음 나온 판입니다.
