@@ -19,3 +19,13 @@ version: 1.0.1
 zip: https://github.com/yeshjho/SpiritIslandPlugins/releases/download/menuskip-1.0.1/YeshjhoMainMenuAnimationSkipPlugin.zip
 sha256: f9a11263e97ea26695a481314321da076d7fb9aadd4a543e6299f70212d6c6c1
 1.0.1: - 뉴스 칸이 빈 채로 나오던 것을 고쳤습니다.
+
+[yeshjho.spiritisland.minipresencetrack]
+file: SpiritIslandMiniPresenceTrack.dll
+name: 현신 트랙 한눈에 보기
+about: 모든 정령의 현신 트랙을 초상화 옆에 작게 보여 줍니다. 버튼으로 끄고 켤 수 있습니다.
+offer: yes
+version: 1.0.0
+zip: https://github.com/yeshjho/SpiritIslandPlugins/releases/download/minipresencetrack-1.0.0/SpiritIslandMiniPresenceTrack.zip
+sha256: 2418395c313cebc13bd3c2b27c72aa2577fd32b125d56bb4c74ad3d9beb8daa1
+1.0.0: - 처음 나온 판입니다.
