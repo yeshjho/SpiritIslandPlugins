@@ -1,0 +1,25 @@
+<Project>
+  <!-- What the engine of this version does not have yet, for Older.cs. Seen from the names in the DLL (Engine), so that nobody has to keep a list
+       of versions. The number is the last version without it. -->
+  <PropertyGroup>
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('IgnoreSourceChecks'))">$(DefineConstants);NO_EXTRA_TARGET</DefineConstants>                  <!-- 1.0.9766.42849 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('IslandLocationController'))">$(DefineConstants);ONLY_LANDS</DefineConstants>                 <!-- 1.0.9699.27002 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('RemovePieceFromMatchingInvaderCard'))">$(DefineConstants);ONE_RAVAGE_ONLY</DefineConstants>  <!-- 1.0.9651.25916 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('get_DefaultAdjacencies'))">$(DefineConstants);NO_DEFAULT_NEIGHBOURS</DefineConstants>        <!-- 1.0.9516.28444 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('RemovePieceFromRavageAction'))">$(DefineConstants);ONE_WAY_OUT</DefineConstants>             <!-- 1.0.9516.28444 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('get_InterchangeableElementTypes'))">$(DefineConstants);NO_ELEMENT_SET</DefineConstants>      <!-- 1.0.9460.19754 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('get_DefaultIsNoType'))">$(DefineConstants);NO_KIND_TO_LEAVE_OUT</DefineConstants>            <!-- 1.0.9377.25132 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('MoveBlightJournalEntry'))">$(DefineConstants);NO_BLIGHT_MOVES</DefineConstants>              <!-- 1.0.9377.25132 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('MoveIncarnaJournalEntry'))">$(DefineConstants);NO_INCARNA</DefineConstants>                  <!-- 1.0.9370.26325 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('SetShouldAskForSpecialRuleOnRuleAction'))">$(DefineConstants);NO_WAYS</DefineConstants>      <!-- 1.0.9309.20836 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('AskForNextSpiritToPerformSpiritPhase'))">$(DefineConstants);NO_NEXT_SPIRIT</DefineConstants> <!-- 1.0.9309.20836 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('FlushPieceCache'))">$(DefineConstants);NO_PIECE_CACHE</DefineConstants>                      <!-- 1.0.9251.18064 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('get_MaxNumberOfAdjacencies'))">$(DefineConstants);NO_MOST_NEIGHBOURS</DefineConstants>       <!-- 1.0.9251.18064 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('get_SupportingAdversary'))">$(DefineConstants);ONE_ADVERSARY</DefineConstants>               <!-- 1.0.9210.19187 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('ChooseElementsReason'))">$(DefineConstants);NO_ELEMENTS_TO_LOSE</DefineConstants>            <!-- 1.0.9152.24973 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('get_NonIgnoredPieces'))">$(DefineConstants);NO_IGNORED_PIECES</DefineConstants>              <!-- 1.0.9083.25885 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('isArchipelagoAllowed'))">$(DefineConstants);NO_ARCHIPELAGO</DefineConstants>                 <!-- 1.0.9083.25885 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('ExtraPowerTargetChoices'))">$(DefineConstants);NO_EXTRA_TARGETS</DefineConstants>            <!-- 1.0.9069.42899 -->
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('MaxNumberOfBoardsPerIsland'))">$(DefineConstants);NO_MOST_BOARDS</DefineConstants>           <!-- 1.0.9020.27007 -->
+  </PropertyGroup>
+</Project>

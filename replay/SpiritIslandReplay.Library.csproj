@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The part of the replay plugin that plays by the rules, for one version of the game. Built by tools/replay/rules.sh, which gives Rules (the
+       folder with the renamed rules of that version) and Tail (_1_0_9776_27799). The plugin has the same sources for the game that is running. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SpiritIslandReplay$(Tail)</AssemblyName>
+    <DebugType>none</DebugType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Engine>$(Rules)/SpiritIslandEngine$(Tail).dll</Engine>
+  </PropertyGroup>
+  <Import Project="Older.props" />
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="$(Rules)/SpiritIslandEngine$(Tail).dll;$(Rules)/EngineCommon$(Tail).dll;$(Managed)/netstandard.dll"><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
