@@ -29,3 +29,13 @@ version: 1.0.0
 zip: https://github.com/yeshjho/SpiritIslandPlugins/releases/download/minipresencetrack-1.0.0/SpiritIslandMiniPresenceTrack.zip
 sha256: 2418395c313cebc13bd3c2b27c72aa2577fd32b125d56bb4c74ad3d9beb8daa1
 1.0.0: - 처음 나온 판입니다.
+
+[yeshjho.spiritisland.replay]
+file: SpiritIslandReplay.dll
+name: 게임 기록과 리플레이
+about: 끝까지 한 판을 메인 메뉴의 목록에서 골라 결과를 다시 열고, 게임 화면에서 처음부터 다시 봅니다.
+offer: yes
+version: 1.0.0
+zip: https://github.com/yeshjho/SpiritIslandPlugins/releases/download/replay-1.0.0/SpiritIslandReplay.zip
+sha256: 7fd2f19e7ea12966f051e8bc3511fafd001013cc43cc77fe7ff2e8a230f12ff9
+1.0.0: - 처음 나온 판입니다.
