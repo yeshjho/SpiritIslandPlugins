@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A die in the lobby that puts a game together: spirits, map, adversaries and scenario. Build: dotnet build -c Release, with GameDir set to the game
+       install folder (with BepInEx 5 installed). layouts.gz: tools/randomizer/layouts.py. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SpiritIslandRandomizer</AssemblyName>
+    <DebugType>none</DebugType>
+    <!-- the same DLL whatever has been committed since -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Spirit Island</GameDir>
+    <!-- ManagedDir: the game's *_Data\Managed folder -->
+    <ManagedDir Condition="'$(ManagedDir)' == ''">$(GameDir)\SpiritIsland_Data\Managed</ManagedDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Plugin.cs;Words.cs;Facts.cs;Chances.cs;Situation.cs;Layouts.cs;Draw.cs;Lobby.cs;Room.cs;Table.cs;Look.cs;Signs.cs;Parts.cs;Dice.cs;Window.cs;Result.cs;Below.cs;Aside.cs;Page.cs;Spirits.cs;Maps.cs;Foes.cs" />
+    <EmbeddedResource Include="layouts.gz" LogicalName="layouts.gz" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="BepInEx"><HintPath>$(GameDir)\BepInEx\core\BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(GameDir)\BepInEx\core\0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <!-- BepInEx asks for the Unity types by their old address, which leads to the modules -->
+    <Reference Include="UnityEngine" Condition="Exists('$(ManagedDir)\UnityEngine.dll')"><HintPath>$(ManagedDir)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\MainAssembly.dll;$(ManagedDir)\SpiritIslandEngine.dll;$(ManagedDir)\EngineCommon.dll;$(ManagedDir)\netstandard.dll;$(ManagedDir)\PhotonClient.dll;$(ManagedDir)\Photon.Realtime.dll;$(ManagedDir)\DOTween.dll;$(ManagedDir)\DOTweenDef.dll;$(ManagedDir)\UnityEngine.CoreModule.dll;$(ManagedDir)\UnityEngine.InputLegacyModule.dll;$(ManagedDir)\UnityEngine.AudioModule.dll;$(ManagedDir)\UnityEngine.PhysicsModule.dll;$(ManagedDir)\UnityEngine.Physics2DModule.dll;$(ManagedDir)\UnityEngine.UI.dll;$(ManagedDir)\UnityEngine.UIModule.dll;$(ManagedDir)\UnityEngine.TextRenderingModule.dll;$(ManagedDir)\UnityEngine.TextCoreFontEngineModule.dll;$(ManagedDir)\Unity.TextMeshPro.dll"><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
