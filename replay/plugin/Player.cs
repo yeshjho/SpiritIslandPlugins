@@ -245,7 +245,7 @@ namespace SpiritIslandReplay
             var act = show; show = null;
             screen.Hide();
             given = act.Question; givenAt = screen.Now;
-            try { screen.Give(act.Answer, act.Question, showFree); }
+            try { Settings.Count(screen.Game.Game); screen.Give(act.Answer, act.Question, showFree); }
             catch (Rebuilder.Unfit e) { given = null; restAt = -1; conductor.Refused($"{e.Message}, for {act.Question.ActivationString}"); }
         }
     }

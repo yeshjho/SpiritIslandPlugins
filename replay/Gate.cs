@@ -15,7 +15,8 @@ namespace SpiritIslandReplay
             Log.WarningDelegate = Log.ErrorDelegate = s => { };
         }
 
-        /// "make"    the finished game, progress (0 to 1), cancel  ->  a tape as bytes
+        /// "make"    the finished game, progress (0 to 1), cancel, and how many answers in a row have led no further (since 1.0.1)  ->  a tape as bytes: when
+        ///           it was cancelled, one that goes as far as it had come
         /// "shadow"  a tape as bytes  ->  another function like this one:
         ///     "before"  the number of an answer  ->  { the state before it is given, whether the game can be left there }
         ///     "open"    the number of an answer  ->  the state to open the game there, or null
@@ -29,7 +30,7 @@ namespace SpiritIslandReplay
         {
             switch (what)
             {
-                case "make": return Tape.Make((byte[])with[0], (Action<float>)with[1], (Func<bool>)with[2]).ToBytes();
+                case "make": return Tape.Make((byte[])with[0], (Action<float>)with[1], (Func<bool>)with[2], with.Length > 3 ? (Action<int>)with[3] : null).ToBytes();
                 case "shadow":
                     var shadow = new Shadow(Tape.From((byte[])with[0]));
                     return (Func<string, object[], object>)((w, a) =>

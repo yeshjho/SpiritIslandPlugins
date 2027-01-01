@@ -107,6 +107,18 @@ namespace SpiritIslandReplay
             return (Func<string, object[], object>)Delegate.CreateDelegate(typeof(Func<string, object[], object>), call);
         }
 
+        private static readonly FieldInfo cards = typeof(Handelabra.SpiritIsland.Engine.Model.Game).GetField("_allCards", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        /// A game that the rules of another version have written, for the game that is running. What that version did not know yet is empty in it. The game's own
+        /// code fills it or asks for it when it reads an old save, with one exception: the list of all cards (since 1.0.9006), without which no other blight card
+        /// can come into the game.
+        public static Handelabra.SpiritIsland.Engine.Model.Game Read(byte[] state)
+        {
+            var game = Driver.Unpack(state);
+            if (cards != null && cards.GetValue(game) == null) cards.SetValue(game, new List<Handelabra.SpiritIsland.Engine.Model.Card>());
+            return game;
+        }
+
         private static Assembly Resolve(object sender, ResolveEventArgs e)
         {
             string name = new AssemblyName(e.Name).Name;

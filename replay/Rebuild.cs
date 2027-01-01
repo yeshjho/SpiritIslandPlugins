@@ -22,6 +22,8 @@ namespace SpiritIslandReplay
             /// The actions since the answer before this one at which Finder of Paths Unseen may be asked about 'Open the Ways' (Settings.Key), and before each
             /// of them whether that was on ("+") or not ("-"). The name of the question does not always tell to which action it belongs.
             public string[] Ways;
+            /// The furthest entry that no line with this answer could explain so far, and by what the last of them failed there (Fall, Lists).
+            internal int Stuck, Fell; internal Other Other;
         }
         sealed class Way { public string At; public Way Before; }
         /// The state of the game where a phase begins and the game itself saves it, before the answer number Step. Phase: the game's name for it.
@@ -36,10 +38,22 @@ namespace SpiritIslandReplay
         sealed class Save { public byte[] Game; public int Mine; }
         /// Where a line went another way than the one that failed: before which entry, with which answer, and whether it got further than any before it.
         sealed class Turn { public Turn From; public Step At; public int Next; public string Answer; public bool Good; }
+        /// Where the screen had asked before the rules did, up to here, and what it had been told (Settings.Glanced).
+        sealed class Glimpse
+        {
+            public string At, How; public Glimpse Before;
+            /// A guess: all guesses of its kind for the same stretch between two times when everything is forgotten have this name. Whole: it is all of them at once.
+            public string Group; public bool Whole;
+            /// And for each land it is about, the neighbours without it and with it: so many of these, from there on.
+            public List<(string[] Without, string[] With)> Lands; public int First, Count;
+        }
+        /// What became of a line. Dead: none of the answers fits there. Unasked: and what is asked there is what an isolated land keeps, which nobody was asked in the recorded game.
+        sealed class Fate { public bool Dead, Unasked; }
         /// One way the game may have gone, up to a certain point.
         sealed class Line
         {
             public bool[] Done; public int From, Mine, Phase, Explained, Skips, Odd; public Step Last; public Mark Phases; public Save Saved; public int Idle, Far, SavedAt = -1; public Turn Turn; public Dictionary<string, string> Names, Back; public Way Ways;
+            public Glimpse Glimpses; public int Opens; public readonly Fate Fate = new Fate();
             // for a record that keeps silent about openings: the line before the last answer and that answer, or the saves since then
             public Line Prior; public Decision By; public List<(byte[] Game, Line Was)> Saves;
             /// Nobody comes back to it.
@@ -61,30 +75,43 @@ namespace SpiritIslandReplay
             public int Since, Left;
 
             /// Without the game. opened: it goes on where the game is opened with this state.
-            public Line Copy(byte[] opened = null) => new Line(_by) { Before = opened == null ? null : this, Opened = opened, Done = (bool[])Done.Clone(), From = From, Mine = Mine, Phase = Phase, Explained = Explained, Skips = Skips, Odd = Odd, Last = Last, Phases = Phases, Saved = Saved, Turn = Turn, Idle = Idle, Far = Far, SavedAt = SavedAt, Names = Names, Back = Back, Ways = Ways };
+            public Line Copy(byte[] opened = null) => new Line(_by) { Before = opened == null ? null : this, Opened = opened, Done = (bool[])Done.Clone(), From = From, Mine = Mine, Phase = Phase, Explained = Explained, Skips = Skips, Odd = Odd, Last = Last, Phases = Phases, Saved = Saved, Turn = Turn, Idle = Idle, Far = Far, SavedAt = SavedAt, Names = Names, Back = Back, Ways = Ways, Glimpses = Glimpses, Opens = Opens };
         }
         sealed class Fork
         {
-            public Line At; public List<Decision> Options; public int Now, Explained, Next, Ahead;
+            public Line At; public List<Decision> Options; public int Now, Explained, Next, Ahead, Id;
             /// Which lands were joined is not written down, and it can take long until it shows.
             public bool Silent => Options[0].Type == nameof(SetAdjacencyActivation) && !Options[0].OfLand;
             /// Nothing tells where the blight went.
             public bool Unsaid => Options.Any(o => o.Unsaid);
             /// Which neighbours a land keeps only matters for one action.
             public bool Short => Options[0].OfLand;
+            string _land;
+            /// That land.
+            public string Land => _land ?? (_land = Short ? Options[0].Key.Split('-').FirstOrDefault(Lands.IsMatch) ?? "" : "");
+        }
+        /// The same answer again, but the screen had asked for neighbours before the rules did. At: the line before it. To: what became of the line it led to, or null when it did not fit.
+        /// Fell: what the line with this answer (By) could not explain in the end (Fall), or 0 as long as that is not known. Way: the next guess that is worth a try then. Sure: with that guess
+        /// the question it failed by would be about the lands that are recorded (Other, At).
+        sealed class Hidden
+        {
+            public Line At; public Decision D; public List<Glimpse> Ways; public int Next, Id, Less; public Fate To; public bool Joined; public Step By; public int Fell, Stuck; public Glimpse Way; public bool Sure; public Other Other;
+            public readonly Dictionary<int, HashSet<Glimpse>> Tried = new Dictionary<int, HashSet<Glimpse>>();
+            public int Now => Tried.TryGetValue(Fell, out var t) ? t.Count : 0;
         }
         const int Reach = 40;     // so many entries may be explained before the one that comes next. Several players act at the same time, but in the games that were found again it was 6 at most
 
         public readonly Game Source;
         readonly Record _r;
         readonly int _n;
-        readonly List<Fork> _forks = new List<Fork>();
+        readonly List<Fork> _forks = new List<Fork>(); readonly List<Hidden> _hidden = new List<Hidden>();
         Line _l; Exception _late;
         /// Where the game has saved itself since the last answer, and what was explained until then. Only when the record keeps silent about openings.
         List<(byte[] Game, Line Was)> _saves;
 
         public List<Step> Steps = new List<Step>();
         public List<Mark> Phases = new List<Mark>();
+        public Dictionary<string, string> Glimpses = new Dictionary<string, string>();
         /// How much of the record is explained, from 0 to 1.
         public float Progress => _n == 0 ? 1f : _reach / (float)_n;
         /// Gives up when so many answers in a row have led no further: ten times as many as in any game that was found (Worked). A clock would make it depend on the computer.
@@ -92,6 +119,10 @@ namespace SpiritIslandReplay
         /// How many did in vain at most before one of them led further.
         public int Worked;
         int _reach, _since;
+        /// How many answers in a row have led no further.
+        public int Vain => Tried - _since;
+        /// How often it was tried that the screen had asked first.
+        public int Glimpsed;
         public string Failure; public int Best, Tries, Copies, Far; public double Seconds; public Game Final;
         public List<string> BestLog = new List<string>();
         public Action<string> Trace, TraceAll;
@@ -100,7 +131,7 @@ namespace SpiritIslandReplay
         public Rebuilder(Game source)
         {
             Source = source; _r = new Record(source); _n = _r.Entries.Length;
-            _settings = new Settings { Ways = AskWays, Boards = Settings.Added(_r.Entries) };
+            _settings = new Settings { Ways = AskWays, Glanced = Glanced, Boards = Settings.Added(_r.Entries), Unseen = new HashSet<string>(StandIns.Of(source)) };
         }
         readonly Settings _settings;
 
@@ -231,6 +262,15 @@ namespace SpiritIslandReplay
             }
             return false;
         }
+        /// What the screen had been told here, as far as it is known, or else a point to come back to (Hide).
+        string Glanced(Glance.Point p)
+        {
+            p.At = _l.Opens + " " + p.At;
+            for (var g = _l.Glimpses; g != null; g = g.Before) if (g.At == p.At) return g.How;
+            _points.Add(p); return null;
+        }
+        readonly List<Glance.Point> _points = new List<Glance.Point>();   // those since the last answer
+        readonly Dictionary<string, string[]> _own = new Dictionary<string, string[]>();   // what the rules have found out at all points where they were the first
         void Check() { if (_late != null) { var e = _late; _late = null; throw e; } Compare(); }
 
         // ---- playing
@@ -239,7 +279,7 @@ namespace SpiritIslandReplay
 
         void Add(Step s)
         {
-            s.Before = _l.Last; s.Count = (_l.Last?.Count ?? 0) + 1; s.Phase = _l.Phase; _l.Last = s;
+            s.Before = _l.Last; s.Count = (_l.Last?.Count ?? 0) + 1; s.Phase = _l.Phase; _l.Last = s; if (s.Reload) _l.Opens++;
             if (_l.Ways == null) return;
             var ways = new List<string>(); for (var w = _l.Ways; w != null; w = w.Before) ways.Add(w.At);
             ways.Reverse(); s.Ways = ways.ToArray(); _l.Ways = null;
@@ -339,10 +379,10 @@ namespace SpiritIslandReplay
             {
                 Driver d;
                 if (from.Has) { Copies++; InCopy.Start(); d = Cloner.Clone(from.D, this); InCopy.Stop(); }
-                else { var t = from.Before?.Copy() ?? new Line(this) { Done = new bool[_n] }; Open(t, from.Opened); d = t.D; }
+                else { var t = from.Before?.Copy() ?? new Line(this) { Done = new bool[_n] }; t.Glimpses = from.Glimpses; Open(t, from.Opened); d = t.D; }
                 for (int i = way.Count - 1; i >= 0; i--)
                 {
-                    var t = way[i].Before.Copy(); t.D = d; bool ok = Try(t, way[i].Answer, out string why);
+                    var t = way[i].Before.Copy(); t.Glimpses = way[i].Glimpses; t.D = d; bool ok = Try(t, way[i].Answer, out string why);
                     if (!ok || t.Mine != way[i].Mine || t.Explained != way[i].Explained) throw new InvalidOperationException($"played again it went another way: {why ?? $"{t.Mine} entries, {t.Explained} explained, not {way[i].Mine} and {way[i].Explained}"} <- {way[i].Answer}");
                     d = t.D;
                 }
@@ -360,7 +400,7 @@ namespace SpiritIslandReplay
 
         bool Try(Line l, Decision d, out string why)
         {
-            _l = l; l.Answer = d; _late = null; why = null; _even = -1; _hits.Clear(); int e0 = l.Explained;
+            _l = l; l.Answer = d; _late = null; why = null; _even = -1; _hits.Clear(); _points.Clear(); int e0 = l.Explained;
             if (_r.Silent) _was = Lying();
             Tried++; InGive.Start();
             try { try { Give(d); } catch (Divergence) { _late = null; if (!Reload()) throw; } finally { InGive.Stop(); } InNext.Start(); try { ToQuestion(); } finally { InNext.Stop(); } if (l.Explained > e0) l.Idle = 0; else if (++l.Idle > 40) throw new Divergence("nothing happens any more"); return true; }
@@ -377,7 +417,7 @@ namespace SpiritIslandReplay
         }
 
         /// Where the game saves itself on the way from there to the next question.
-        List<(byte[] Game, Line Was)> Saves(Line cur, Decision d) { var l = Branch(cur); _saves = new List<(byte[], Line)>(); Try(l, d, out _); var r = _saves; _saves = null; return r; }
+        List<(byte[] Game, Line Was)> Saves(Line cur, Decision d, Glimpse with = null) { var l = Branch(cur); l.Glimpses = with ?? l.Glimpses; _saves = new List<(byte[], Line)>(); Try(l, d, out _); var r = _saves; _saves = null; return r; }
 
         /// The last answer led somewhere else than in the recorded game, or in another order. Its players may have closed the game before it was
         /// through, or taken something back, and it went on from where it had saved itself. Gives the line that does so and goes on as recorded for
@@ -414,10 +454,29 @@ namespace SpiritIslandReplay
         }
 
         int _stuck, _deep;   // the first entry that the last failed line could not explain, and the furthest of them all: that one is still to be explained when another try failed earlier
-        bool _joins;  // it is the same question there, but about other lands: some are joined here that were not then, or the other way round
-        HashSet<Step> _on;   // then: the answers that led there
+        // It can be the same question there, but about other lands: some are joined here that were not then, or the other way round. Then, what differs, where that can be told. And for every entry where
+        // that was so, what differs in the line in which it was the least
+        Other _other; readonly Dictionary<int, Other> _others = new Dictionary<int, Other>();
         static readonly System.Text.RegularExpressions.Regex Lands = new System.Text.RegularExpressions.Regex(@"^(Jungle|Mountain|Sands|Wetland)[A-H]?\d+$");
         static readonly System.Text.RegularExpressions.Regex About = new System.Text.RegularExpressions.Regex(@"(?<==)SetAdjacency-(FinderOfPathsUnseen--|IsolateStatusEffect-[^|]*-\|-[^-]*-)|-[^- ]*(?= Source=)| Source=\S*");
+        /// What a question that a line failed by is about, and the recorded one: what stands in the lists that differ, how many lands that are, and which, and what else the question is about.
+        internal sealed class Other { public readonly List<(string[] Here, string[] There)> Lists = new List<(string[], string[])>(); public readonly HashSet<string> Lands = new HashSet<string>(); public int Count; }
+        /// Whether it is that. other: null when they cannot be compared one by one.
+        bool Lists(string why, int at, out Other other)
+        {
+            other = null; if (at >= _n || why == null || !Joins(why, _r.Sig[at])) return false;
+            string here = why.Split('\n')[0]; int no = here.IndexOf(Decision.No, StringComparison.Ordinal); var all = new Other();
+            void Add(string[] x, string[] y) { all.Lists.Add((x, y)); var z = x.Except(y).Concat(y.Except(x)).ToList(); all.Count += z.Count; all.Lands.UnionWith(z); }
+            if (no >= 0) { Add(new string[0], new[] { here.Substring(no + Decision.No.Length).Split(' ')[0] }); other = all; return true; }
+            var apart = new[] { ' ', '=', '[', ']', '-' }; var mine = here.Substring(6).Split(apart); var its = _r.Sig[at].Split(apart); if (mine.Length != its.Length) return true;
+            for (int i = 0; i < mine.Length; i++)
+            {
+                if (mine[i] == its[i]) { if (Lands.IsMatch(its[i])) all.Lands.Add(its[i]); continue; }
+                if (i > 0 && mine[i - 1] == nameof(UseActivationJournalEntry.SelectionIndex)) continue;
+                string[] Of(string list) => list.Split(new[] { '/', ',' }, StringSplitOptions.RemoveEmptyEntries); string[] x = Of(mine[i]), y = Of(its[i]); if (!x.Concat(y).All(Lands.IsMatch)) return true; Add(x, y);
+            }
+            other = all; return true;
+        }
         static bool Joins(string why, string recorded)
         {
             string extra = why.Split('\n')[0]; int no = extra.IndexOf(Decision.No, StringComparison.Ordinal); if (no >= 0) return Lands.IsMatch(extra.Substring(no + Decision.No.Length).Split(' ')[0]);
@@ -435,15 +494,19 @@ namespace SpiritIslandReplay
         bool Newest(int question, int stuck) { for (int i = question + 1; i < stuck; i++) if (Record.IsWays(_r.Use[i])) return false; return true; }
         void Note(Line l, string why)
         {
-            var was = _l; _l = l; _stuck = First(); _deep = Math.Max(_deep, _stuck); _l = was; _joins = _stuck < _n && why != null && Joins(why, _r.Sig[_stuck]);
+            var was = _l; _l = l; _stuck = First(); _deep = Math.Max(_deep, _stuck); _l = was; _fell = Fall(_stuck, why); _fellAt = l.Last; bool lands = Lists(why, _stuck, out _other);
+            if (lands && (!_others.TryGetValue(_stuck, out var best) || _other != null && (best == null || _other.Count < best.Count))) _others[_stuck] = _other;
             // what fitted shortly before this did not lead on, so it does not come first in the next line that gets here
             for (int i = _stuck; i > _stuck - 12 && i >= 0; i--) _exact.Remove(i);
-            _on = null; if (_joins) { _on = new HashSet<Step>(); for (var on = l.Last; on != null; on = on.Before) _on.Add(on); }
             if (l.Explained < Best || l.Explained == Best && Failure != null) return;
-            Best = l.Explained; Failure = why; _best = l.Last; _bestPhases = l.Phases;
+            Best = l.Explained; Failure = why; _best = l.Last; _bestPhases = l.Phases; _bestGlimpses = l.Glimpses;
             BestLog.Clear(); var s = l.Last; for (int i = 0; i < 8 && s != null; i++, s = s.Before) BestLog.Insert(0, s.Reload ? "(reload)" : s.D.ToString());
         }
-        Step _best; Mark _bestPhases;
+        int _fell; Step _fellAt;   // what the last line that failed could not explain, and the last answer in it
+        readonly Dictionary<string, int> _falls = new Dictionary<string, int>();
+        /// A number for everything a line can fail by.
+        int Fall(int at, string why) { string s = at + " " + why; if (!_falls.TryGetValue(s, out int n)) _falls[s] = n = _falls.Count + 1; return n; }
+        Step _best; Mark _bestPhases; Glimpse _bestGlimpses;
 
         public bool Run()
         {
@@ -455,20 +518,21 @@ namespace SpiritIslandReplay
             {
                 cur = Follow(cur);
                 Seconds = sw.Elapsed.TotalSeconds;
-                if (cur != null) { Final = cur.D.GC.Game; Failure = null; Best = cur.Explained; Far = cur.Far; Keep(cur.Last, cur.Phases); return true; }
+                if (cur != null) { Final = cur.D.GC.Game; Failure = null; Best = cur.Explained; Far = cur.Far; Keep(cur.Last, cur.Phases, cur.Glimpses); return true; }
                 if (Over()) break;
                 cur = Back();
                 if (cur == null) break;
             }
-            if (_ended != null) { Final = _ended.D.GC.Game; Failure = null; Best = _ended.Explained; Far = _ended.Far; Keep(_ended.Last, _ended.Phases); return true; }
-            Keep(_best, _bestPhases);
+            if (_ended != null) { Final = _ended.D.GC.Game; Failure = null; Best = _ended.Explained; Far = _ended.Far; Keep(_ended.Last, _ended.Phases, _ended.Glimpses); return true; }
+            Keep(_best, _bestPhases, _bestGlimpses);
             return false;
         }
 
         /// Which neighbours an isolated land keeps is always asked here, because nothing tells whether the players had turned that question on. When
         /// the answer is what the game decides by itself, nobody need see it: it is left out (Tape.With), unless the same is asked again at once.
-        void Keep(Step last, Mark phases)
+        void Keep(Step last, Mark phases, Glimpse glimpses)
         {
+            for (var g = glimpses; g != null; g = g.Before) Glimpses[g.At] = g.How;
             var all = List(last); Phases = List(phases); var at = new int[all.Count + 1]; Step next = null; Steps = new List<Step>();
             for (int i = all.Count - 1; i >= 0; i--) if (all[i].D?.OfLand != true || all[i].D.Kind != "auto" || next?.D?.Key == all[i].D.Key) Steps.Add(next = all[i]);
                 else { at[i] = -1; if (next != null && all[i].Ways != null) next.Ways = all[i].Ways.Concat(next.Ways ?? new string[0]).ToArray(); }
@@ -507,8 +571,9 @@ namespace SpiritIslandReplay
             return null;
         }
 
-        /// The line after this answer, or null when it goes wrong. rank: 0 when it explains exactly what comes next.
-        Line After(Line cur, Decision d, out int rank, out string why)
+        /// The line after this answer, or null when it goes wrong. rank: 0 when it explains exactly what comes next. with: where the screen had asked before the rules, when that is another way
+        /// than before.
+        Line After(Line cur, Decision d, out int rank, out string why, Glimpse with = null)
         {
             _l = cur; int e0 = cur.Explained, s0 = cur.Skips, first = First(); Line t;
             if (d.Kind == "earlier")
@@ -519,7 +584,7 @@ namespace SpiritIslandReplay
             }
             int Ahead() { int n = 0; for (int i = First(), e = End(); i < e; i++) if (_l.Done[i]) n++; return n; }
             int before = Ahead();
-            t = Next(cur, cur.Left > 0 || Pays(cur, d)); bool ok = Try(t, d, out why); int even = _even < 0 ? t.Explained : _even; rank = 9;
+            t = Next(cur, cur.Left > 0 || Pays(cur, d)); t.Glimpses = with ?? t.Glimpses; bool ok = Try(t, d, out why); Hide(cur, d, t, why); int even = _even < 0 ? t.Explained : _even; rank = 9;
             // all of it was written down, only in another order: taking something back begins with what was offered last, and after an opening all is offered anew
             if (ok && _r.Silent && t.Skips > s0 && First() > first && Ahead() <= before && Around(d)) t.Skips = s0;
             TraceAll?.Invoke($"  {cur.Explained} {(ok ? "ok +" + (t.Explained - e0) + " skip " + (t.Skips - s0) : why)} <- {d}");
@@ -528,7 +593,7 @@ namespace SpiritIslandReplay
             {
                 TraceAll?.Invoke($"  {cur.Explained} opened again since the card was played"); rank = 0; return before2;
             }
-            if (_r.Silent && (!ok || t.Skips > s0) && even > e0 && Opened(Saves(cur, d).Where(s => s.Was.Explained > e0).ToList(), even, s0) is Line again)
+            if (_r.Silent && (!ok || t.Skips > s0) && even > e0 && Opened(Saves(cur, d, with).Where(s => s.Was.Explained > e0).ToList(), even, s0) is Line again)
             {
                 TraceAll?.Invoke($"  {cur.Explained} ok +{again.Explained - e0} opened again on the way"); rank = 0; return again;
             }
@@ -581,7 +646,7 @@ namespace SpiritIslandReplay
                     f.Options.Remove(d); if (f.Now >= f.Options.Count) _forks.Remove(f);
                     var t = After(f.At, d, out _, out _); if (t == null) continue;
                     TraceAll?.Invoke($"  {cur.Explained} back to {f.Explained}: the growth was begun once more, {d.Kind}");
-                    _l = cur; _forks.Add(new Fork { At = cur, Options = Options(), Explained = cur.Explained, Next = first });
+                    _l = cur; _forks.Add(new Fork { Id = ++_ids, At = cur, Options = Options(), Explained = cur.Explained, Next = first });
                     return t;
                 }
             return null;
@@ -621,7 +686,7 @@ namespace SpiritIslandReplay
                     var t = After(f.At, d, out int rank, out _); if (t == null || rank != 0) continue;
                     f.Options.Remove(d); if (f.Now >= f.Options.Count) _forks.Remove(f);
                     TraceAll?.Invoke($"  {cur.Explained} back to {f.Explained}: {why}");
-                    _l = cur; _forks.Add(new Fork { At = cur, Options = Options(), Explained = cur.Explained, Next = first });
+                    _l = cur; _forks.Add(new Fork { Id = ++_ids, At = cur, Options = Options(), Explained = cur.Explained, Next = first });
                     return t;
                 }
             return null;
@@ -676,11 +741,12 @@ namespace SpiritIslandReplay
                 if (options.Count == 0) { Note(cur, $"no answer; recorded {Show(next)}\n   open {string.Join("\n        ", cur.D.Open().Select(a => a.GetType().Name + " " + a.ActivationString).Take(8))}"); return null; }
                 if (options.Count == 1 && !_r.Silent)
                 {
-                    var on = Next(cur, cur.Since >= Apart); if (!Try(on, options[0], out var w)) { Note(on, w); Trace?.Invoke($"dead {on.Explained} {w}"); return null; }
+                    var on = Next(cur, cur.Since >= Apart); bool ok = Try(on, options[0], out var w); Hide(cur, options[0], on, w);
+                    if (!ok) { Dead(cur, Unasked(options[0], w) && options[0].OfLand); Note(on, w); Trace?.Invoke($"dead {on.Explained} {w}"); return null; }
                     cur = on; continue;
                 }
                 // Try them in turn. An answer that explains exactly what comes next is taken at once. The one that did so when another line was here comes first.
-                Line good = null; int at = -1; string why = null; int rank = 99; var left = new List<Decision>(); var tried = new List<(Decision D, bool Exact)>();
+                Line good = null; int at = -1; string why = null; int rank = 99; bool unasked = false; var left = new List<Decision>(); var tried = new List<(Decision D, bool Exact)>();
                 options = Likely(options, next);
                 if (_exact.TryGetValue(next, out var exact)) { int had = options.FindIndex(o => Of(o) == exact); if (had > 0) { var o = options[had]; options.RemoveAt(had); options.Insert(0, o); } }
                 for (int i = 0; i < options.Count; i++)
@@ -691,7 +757,7 @@ namespace SpiritIslandReplay
                     {
                         why = why ?? w;
                         // the question itself is not in the record at this point, so it is none of its answers
-                        if (Unasked(options[i], w)) { var d = options[i]; for (int k = options.Count - 1; k > i; k--) if (options[k].Type == d.Type && options[k].Key == d.Key) options.RemoveAt(k); }
+                        if (Unasked(options[i], w)) { var d = options[i]; unasked |= d.OfLand; for (int k = options.Count - 1; k > i; k--) if (options[k].Type == d.Type && options[k].Key == d.Key) options.RemoveAt(k); }
                         continue;
                     }
                     if (r < rank) { if (good != null) left.Add(options[at]); rank = r; good = t; at = i; } else left.Add(options[i]);
@@ -702,10 +768,10 @@ namespace SpiritIslandReplay
                 if (rank > 1 && (Gone(cur) ?? Twin(cur)) is Line other) { cur = other; continue; }
                 _l = cur;
                 if ((good == null || rank > 1) && TraceAll != null) { _l = cur; TraceAll("ALL " + Show(next) + "\n    " + string.Join(" | ", Step.All(cur.D.GC).GroupBy(p => p.Place()?.Identifier ?? "-").Where(g => g.Key != "-").OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key + ": " + string.Join(" ", g.Select(p => p.Identifier)))) + "\n" + string.Join("\n", cur.D.GC.Activations.Select(a => $"    en={a.IsEnabled} view={a.CanBeUsedByView} {a.GetType().Name} {a.ActivationString}"))); }
-                if (good == null) { Note(cur, why); Trace?.Invoke($"dead {cur.Explained} all {options.Count}: {why}"); return null; }
+                if (good == null) { Dead(cur, unasked); Note(cur, why); Trace?.Invoke($"dead {cur.Explained} all {options.Count}: {why}"); return null; }
                 if (left.Count > 0)
                 {
-                    _forks.Add(new Fork { At = cur, Options = left, Explained = cur.Explained, Next = next, Ahead = ahead });
+                    _forks.Add(new Fork { Id = ++_ids, At = cur, Options = left, Explained = cur.Explained, Next = next, Ahead = ahead });
                     // seen from where the lines fail, not from here: those that come later are still wanted
                     if (_forks.Count > 70) { Along(); var worst = _forks.OrderBy(f => Math.Max(Worth(f, Math.Max(next, _stuck)), Worth(f, Math.Max(next, _deep)))).First(); _forks.Remove(worst); worst.At.Forget(); }
                 }
@@ -735,6 +801,9 @@ namespace SpiritIslandReplay
             int n = 1; for (var t = l.Turn; t != null && t.At != null && !_onTop.Contains(t.At); t = t.From) n++; return n;
         }
 
+        const int Nearby = 12;      // what an isolated land keeps, and what is kept about neighbours, matters for so many entries
+        /// What is done about a question that is about other lands than recorded comes before everything else in the lines that got furthest. In others it is one thing among many.
+        double Level(int stuck, double first, int back, Line at) => (stuck >= _deep ? 900 + first - 450 * Off(at) : 0.1 * first - 25 * Off(at)) - 0.1 * back;
         /// How likely another answer to this question helps when that entry is not explained: near it more than further back, and in the line that got furthest more than
         /// in others. What is joined is only what was said last, so every answer to that comes before what was said earlier.
         double Worth(Fork f, int stuck)
@@ -742,26 +811,117 @@ namespace SpiritIslandReplay
             int back = stuck - f.Next; if (stuck >= _n) return f.Unsaid ? 1000 - 0.1 * back - 0.05 * f.Now : double.MinValue;
             bool opens = f.Options[f.Now].Kind == "reload" || f.Options[f.Now].Kind == "earlier"; bool newest = f.Silent && back >= 0 && Newest(f.Next, stuck);
             // other lands than recorded: first every other answer about the lands that are joined, then about those that an isolated land keeps, on the way there
-            if (_joins && stuck == _stuck && back >= 0 && (newest || f.Short && back <= 12) && (f.At.Last == null || _on.Contains(f.At.Last))) return (newest ? 1000 : 900) - 0.1 * back;
+            // where that land is one of those that differ come first. Only when none of these helps, two of them at once
+            if (back >= 0 && stuck == (f.At.Last?.Stuck ?? _deep) && (newest || f.Short && back <= Nearby) && _others.TryGetValue(stuck, out var other)) return Level(stuck, newest ? 100 : other?.Lands.Contains(f.Land) == true ? 10 : 0, back, f.At);
             double far = back < 0 ? -40 : f.Unsaid ? -0.1 * back : f.Silent ? (newest ? 0 : -20) - 0.1 * back : !f.Short ? -back : back <= 8 ? -0.2 * back : -3 * back - 5;
             double again = back < 0 ? 25 : f.Silent || f.Unsaid ? 0.05 : f.Short && back <= 8 ? 1 : back <= 4 ? 3 : 25;
             return (opens ? -15 : 0) + far - 2.0 * f.Ahead - 25.0 * Off(f.At) - again * f.Now;
+        }
+
+        void Dead(Line l, bool unasked) { l.Fate.Dead = true; l.Fate.Unasked = unasked; }
+
+        /// The screen may have asked for neighbours before the rules did, since this answer was given to this line. Where it did is kept as something to come back to: the rest until everything
+        /// was forgotten again, or only that one land. why: what was wrong, or null.
+        void Hide(Line cur, Decision d, Line t, string why)
+        {
+            if (_points.Count == 0) return;
+            _points[_points.Count - 1].Settle(); foreach (var p in _points) if (p.Own != null) _own[p.At] = p.Own;
+            // where the rules find out the same as the screen is told it makes no difference who was first
+            string[] Own(Glance.Point p) => _own.TryGetValue(p.At, out var own) ? own : null; bool Same(Glance.Point p, string how) => Own(p)?.SequenceEqual(p.Told(how)) == true;
+            var ways = new List<Glimpse>(); var late = _points.AsEnumerable().Reverse().ToList();
+            // about that many of these points, the last of them first, and the guess has the name of the one that was asked first
+            void Guess(List<Glance.Point> of, List<(string[], string[])> lands, int first, int count, string how, string group, bool whole = false) =>
+                ways.Add(new Glimpse { At = of[first + count - 1].At, How = how, Before = t.Glimpses, Group = group, Whole = whole, Lands = lands, First = first, Count = count });
+            foreach (var p in late.Where(p => p.Running != "" && !Same(p, p.Running))) Guess(new List<Glance.Point> { p }, new List<(string[], string[])> { (p.Told(p.Running), Own(p)) }, 0, 1, Glance.Rules, Glance.Rules + " " + p.At);
+            var rows = new[] { Glance.Preview, Glance.Other }.Select(how => late.Where(p => p.Running == "" && !Same(p, how)).GroupBy(p => p.Period).Select(g => (Of: g.ToList(), Lands: g.Select(p => (Own(p), p.Told(how))).ToList(), How: how, Group: how + " " + g.Last().At)).ToList()).ToList();
+            foreach (var some in rows) foreach (var r in some) Guess(r.Of, r.Lands, 0, r.Of.Count, r.How + Glance.All, r.Group, true);
+            foreach (var some in rows)
+            {
+                foreach (var r in some) for (int i = 1; i < r.Of.Count; i++) Guess(r.Of, r.Lands, 0, i, r.How + Glance.All, r.Group);
+                foreach (var r in some) for (int i = 0; i < r.Of.Count; i++) Guess(r.Of, r.Lands, i, 1, r.How, r.Group);
+            }
+            if (ways.Count == 0) return;
+            _l = t; int stuck = First(), fell = why == null ? 0 : Fall(stuck, why); Lists(why, stuck, out var other); _l = cur;
+            var h = new Hidden { Id = ++_ids, At = cur, D = d, Ways = ways, Next = First(), To = why == null ? t.Fate : null, Joined = _points.Any(p => p.Joined), By = t.Last, Fell = fell, Stuck = why == null ? 0 : stuck, Other = other }; Pick(h); _hidden.Add(h); _l = t;
+            if (_hidden.Count > 300) { Along(); int at = Math.Max(First(), _deep); _hidden.Remove(_hidden.OrderBy(x => x.Fell != 0 && x.Way == null ? double.MinValue : Helps(x, at)).First()); }
+        }
+
+        // Most lines fail for other reasons, and then hundreds of guesses about the screen would be in vain. But a guess that is of use always changes something: what was done differently first is
+        // what the line could not explain. So where nothing changes when all of a kind are tried at once, none of them is of use there, and where nothing changes by one of them, that one.
+        int _ids;
+        readonly HashSet<(int Fell, string Guess)> _useless = new HashSet<(int, string)>();   // which guess changes nothing about which failure
+        readonly HashSet<(int Fell, string Guess)> _early = new HashSet<(int, string)>();     // which was tried before everything else
+        readonly HashSet<int> _fallen = new HashSet<int>();                                   // the failures of all lines until now
+        (Hidden Of, Glimpse With, int Fell, int Id)? _guess;
+        static string Alone(Glimpse g) => g.How + " " + g.At;
+
+        void Pick(Hidden h)
+        {
+            h.Way = null; h.Sure = false; if (h.Fell == 0) return; h.Tried.TryGetValue(h.Fell, out var tried);
+            var left = h.Ways.Where(g => tried?.Contains(g) != true && !_useless.Contains((h.Fell, g.Group)) && !_useless.Contains((h.Fell, Alone(g))));
+            if (h.Other != null && h.Stuck - h.Next <= Nearby)
+            {
+                List<(string[], string[])> of = null; int[] fit = null;
+                h.Way = left.FirstOrDefault(g => { if (g.Lands != of) { of = g.Lands; fit = Enumerable.Range(0, of.Count).Where(i => Explains(of[i].Item1, of[i].Item2, h.Other)).ToArray(); } return fit.Any(i => i >= g.First && i < g.First + g.Count); });
+            }
+            h.Sure = h.Way != null; h.Way = h.Way ?? left.FirstOrDefault();
+        }
+        /// Whether a land with those neighbours instead of its own explains what differs: it has those the recorded question is about, and no other.
+        static bool Explains(string[] own, string[] told, Other other) => own != null && told != null && other.Lists.All(l =>
+            l.Here.Except(l.There).All(x => own.Contains(x) && !told.Contains(x)) && l.There.All(x => l.Here.Contains(x) ? !own.Contains(x) || told.Contains(x) : told.Contains(x) && !own.Contains(x)));
+        /// A line has failed: what its guess was worth, and which guesses are worth a try now.
+        void Judge()
+        {
+            if (_guess is var (_, with, fell, id))
+            {
+                _guess = null;
+                if (_fell == fell)
+                {
+                    _useless.Add((fell, with.Whole ? with.Group : Alone(with)));
+                    _hidden.RemoveAll(h => h.Id > id); foreach (var f in _forks.Where(f => f.Id > id).ToList()) { _forks.Remove(f); f.At.Forget(); }
+                }
+                else if (_fallen.Contains(_fell)) foreach (var h in _hidden) if (h.Id > id) h.Less += 20;
+            }
+            _fallen.Add(_fell); for (var s = _fellAt; s != null && s.Stuck <= _stuck; s = s.Before) (s.Stuck, s.Fell, s.Other) = (_stuck, _fell, _other);
+            foreach (var h in _hidden) { if (h.To != null) (h.Stuck, h.Fell, h.Other) = (h.By.Stuck, h.By.Fell, h.By.Other); Pick(h); }
+        }
+
+        /// How likely it helps that the screen had asked first, when that entry is not explained.
+        double Worth(Hidden h, int stuck) => h.Way == null || stuck >= _n ? double.MinValue : Helps(h, stuck);
+        double Helps(Hidden h, int stuck)
+        {
+            // it failed by this very answer, and for that the rules had asked for neighbours: that comes before everything else, once for all a line can fail by
+            if (h.To == null && h.Fell == _fell && h.Way?.Whole == true && !_early.Contains((h.Fell, h.Way.Group))) return 2000;
+            int back = stuck - h.Next; double far = back < 0 ? -40 : -back;
+            // the question is about other lands than recorded, and with this guess it is not. That comes after the answers of the player that could be the reason, and before those that have nothing to do with these lands
+            if (h.Sure && stuck == h.Stuck && back >= 0 && back <= Nearby) return Level(stuck, 5, back, h.At);
+            if (h.To?.Unasked == true && stuck == h.Stuck) return 400 + far - 0.1 * h.Now;
+            return (h.Joined && Tried - _since < 300 ? -1000 : h.To == null && h.At.Fate.Dead ? -3 : -12) + far - 0.5 * h.Now - h.Less - 25.0 * Off(h.At);
         }
 
         /// Goes back to a question and answers it differently.
         Line Back()
         {
             Along();
-            while (_forks.Count > 0)
+            while (true)
             {
-                Fork f = _forks.OrderBy(g => Math.Max(Worth(g, _stuck), Worth(g, _deep))).Last(); if (_stuck >= _n && !f.Unsaid) return null;
+                Judge();
+                Fork f = _forks.OrderBy(g => Math.Max(Worth(g, _stuck), Worth(g, _deep))).LastOrDefault(); if (_stuck >= _n && f?.Unsaid != true) return null;
+                Hidden h = _hidden.Where(g => g.Way != null).OrderBy(g => Math.Max(Worth(g, _stuck), Worth(g, _deep))).LastOrDefault(); if (f == null && h == null) return null;
+                if (h != null && (f == null || Math.Max(Worth(h, _stuck), Worth(h, _deep)) > Math.Max(Worth(f, _stuck), Worth(f, _deep))))
+                {
+                    var with = h.Way; _early.Add((h.Fell, with.Group)); if (!h.Tried.TryGetValue(h.Fell, out var tried)) h.Tried[h.Fell] = tried = new HashSet<Glimpse>(); tried.Add(with); _guess = (h, with, h.Fell, _ids);
+                    Trace?.Invoke($"back from #{_stuck} to #{h.Next}, off {Off(h.At)}, {tried.Count} of {h.Ways.Count}: the screen had asked first at {with.At}, {with.How}, after {h.D}"); Glimpsed++;
+                    var on = After(h.At, h.D, out _, out _, with);
+                    if (on != null) { on.Turn = new Turn { From = h.At.Turn, At = h.At.Last, Next = h.Next, Answer = Of(h.D) }; return on; }
+                    continue;
+                }
                 var d = f.Options[f.Now++];
                 if (f.Now >= f.Options.Count) _forks.Remove(f);
                 Trace?.Invoke($"back from #{_stuck} to #{f.Next}+{f.Ahead}, off {Off(f.At)}{(!f.Silent ? "" : Newest(f.Next, _stuck) ? " newest" : " earlier")}, answer {f.Now} of {f.Options.Count}: {d}");
                 var t = After(f.At, d, out _, out _); if (f.Now >= f.Options.Count) f.At.Forget();
                 if (t != null) { t.Turn = new Turn { From = f.At.Turn, At = f.At.Last, Next = f.Next, Answer = Of(d) }; return t; }
             }
-            return null;
         }
     }
 }

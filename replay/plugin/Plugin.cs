@@ -44,7 +44,7 @@ namespace SpiritIslandReplay
     [BepInPlugin(Id, "Spirit Island Replay", Version)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Id = "yeshjho.spiritisland.replay", Version = "1.0.0";
+        public const string Id = "yeshjho.spiritisland.replay", Version = "1.0.1";
 
         internal static ManualLogSource Log;
         private static int errors;

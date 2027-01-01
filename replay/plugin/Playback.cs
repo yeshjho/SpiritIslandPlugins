@@ -111,7 +111,7 @@ namespace SpiritIslandReplay
                 current.player = new Player(tape, rules, current, Plugin.Log.LogInfo) { Other = other };
                 var canvas = Ui.Canvas(current.transform, "Replay Canvas", -1);
                 current.layer = canvas.gameObject.AddComponent<CanvasGroup>();
-                var start = Driver.Unpack(tape.Start);
+                var start = Versions.Read(tape.Start);
                 current.story = Story.Create(canvas, Limits.Unknown(start.Spirits.Select(s => s.Identifier)));
                 current.panel = Panel.Create(canvas, current.player);
                 Speed = speed;
@@ -119,6 +119,7 @@ namespace SpiritIslandReplay
                 catch (Exception e) { Plugin.Failed("What a power is used on cannot be shown", e); }
                 view.TutorialManager.EnableTutorial(false);
                 view.TutorialManager.EnablePostTutorialHints(false);
+                current.opening = start; current.state = tape.Start;
                 show = (IEnumerator)displayGame.Invoke(view, new object[] { start, false, false, null, null, false });
             }
             catch (Exception e) { Plugin.Failed("The replay does not start", e); if (current != null) current.enabled = false; EndScreen.Return(EndScreen.Broken); yield break; }
@@ -252,7 +253,7 @@ namespace SpiritIslandReplay
 
         void IScreen.Open(byte[] state, bool asked, bool players)
         {
-            next = opening = Driver.Unpack(state); this.state = state; this.players = players;
+            next = opening = Versions.Read(state); this.state = state; this.players = players;
             groups.Clear(); sectionAt = -1; clearing = false;
             Shown(() => { aim?.Clear(); return true; });
             // the game takes this setting along from the game that is on the screen
@@ -358,12 +359,25 @@ namespace SpiritIslandReplay
             return false;
         }
 
-        /// <summary>The pieces of a game that is opened at another place get the order they had there.</summary>
+        /// <summary>The pieces of a game that is opened at another place get the order they had there. What the screen asks while it is played leaves nothing behind (Glance, StandIns).</summary>
         private static void BeforeStartGame(GameController __instance)
         {
             if (current == null || current.opening == null || __instance.Game != current.opening) return;
-            Driver.Order(__instance, current.state);
+            Glance.Watch(__instance, current.player.Settings, RulesAsk); StandIns.Put(__instance, current.player.Settings); Driver.Order(__instance, current.state);
             current.opening = null; current.state = null;
+        }
+
+        /// <summary>Whether what the engine is asked now is asked by the rules, and not by the screen: then whoever has called the engine goes on with one of its coroutines.</summary>
+        private static bool RulesAsk()
+        {
+            var trace = new System.Diagnostics.StackTrace(); System.Reflection.MethodBase last = null;
+            for (int i = 0; i < trace.FrameCount; i++)
+            {
+                var method = trace.GetFrame(i).GetMethod(); var of = method?.DeclaringType?.Assembly; if (of == null) continue;      // a method that is patched has none
+                if (of == typeof(GameController).Assembly) last = method;
+                else if (last != null && of != typeof(object).Assembly && of != typeof(Enumerable).Assembly) break;
+            }
+            return last != null && last.Name == "MoveNext" && !typeof(IEnumerable).IsAssignableFrom(last.DeclaringType);
         }
 
         /// <summary>Where the players had not opened the game themselves, the growth that needs no decision is left to the answers (Driver.Players).</summary>

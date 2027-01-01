@@ -19,6 +19,9 @@ namespace SpiritIslandReplay
         public int LastTurn;                   // of the recorded game
         public string Failure;
         public string[] Boards;                // those that were added on the way (Settings.Boards)
+        /// Where the screen had asked before the rules did, and what it had been told (Settings.Glanced): how often the players had opened the game until then, and the name of the point.
+        public Dictionary<string, string> Glimpses = new Dictionary<string, string>();
+        public string[] Unseen = new string[0];     // the pieces that were only made for a preview (Settings.Unseen)
 
         public int ReachedTurn => Turns.Count == 0 ? 0 : Turns[Turns.Count - 1].Turn;
 
@@ -26,14 +29,14 @@ namespace SpiritIslandReplay
         public static string Current => typeof(Game).Assembly.GetName().Version.ToString();
 
         /// Takes a while: a second or two, ten for a long game of several players. The game must have been played with these rules.
-        public static Tape Make(byte[] finished, Action<float> progress, Func<bool> cancel)
+        public static Tape Make(byte[] finished, Action<float> progress, Func<bool> cancel, Action<int> vain = null)
         {
             var source = Driver.Unpack(finished);
             var t = new Tape { Version = Current, LastTurn = source.TurnIndex, Start = Driver.Pack(Rebuilder.Initial(source)) };
             var r = new Rebuilder(source);
-            r.Cancel = () => { progress?.Invoke(r.Progress); return cancel != null && cancel(); };
+            r.Cancel = () => { progress?.Invoke(r.Progress); vain?.Invoke(r.Vain); return cancel != null && cancel(); };
             t.Complete = r.Run(); t.Boards = Settings.Added(source.Journal.JournalEntries);
-            t.Steps = r.Steps; t.Phases = r.Phases; t.Failure = r.Failure;
+            t.Steps = r.Steps; t.Phases = r.Phases; t.Glimpses = r.Glimpses; t.Unseen = StandIns.Of(source); t.Failure = r.Failure;
             t.Number();
             return t;
         }
@@ -62,7 +65,8 @@ namespace SpiritIslandReplay
                     if (length == kind) return false;
                 }
             }
-            return new Settings { Ways = Ways, Near = a => Steps.Skip(at()).FirstOrDefault(s => !s.Reload)?.Find(new[] { a }) != null, Boards = Boards };
+            string Glanced(Glance.Point p) => Glimpses.Count > 0 && Glimpses.TryGetValue(Steps.Take(at()).Count(s => s.Reload) + " " + p.At, out var how) ? how : null;
+            return new Settings { Ways = Ways, Glanced = Glanced, Near = a => Steps.Skip(at()).FirstOrDefault(s => !s.Reload)?.Find(new[] { a }) != null, Boards = Boards, Unseen = new HashSet<string>(Unseen) };
         }
 
         // ---- as bytes: the only form that every copy of the library understands
@@ -83,6 +87,8 @@ namespace SpiritIslandReplay
                 }
                 w.Write(Phases.Count);
                 foreach (var p in Phases) { w.Write(p.Turn); Text(p.Phase); w.Write(p.Step); Bytes(p.Game); }
+                w.Write(Glimpses.Count); foreach (var g in Glimpses) { Text(g.Key); Text(g.Value); }
+                Texts(Unseen);
                 w.Flush();
                 return m.ToArray();
             }
@@ -104,6 +110,8 @@ namespace SpiritIslandReplay
                     t.Steps.Add(s);
                 }
                 for (int n = r.ReadInt32(); n > 0; n--) t.Phases.Add(new Rebuilder.Mark { Turn = r.ReadInt32(), Phase = Text(), Step = r.ReadInt32(), Game = Bytes() });
+                for (int n = r.BaseStream.Position < bytes.Length ? r.ReadInt32() : 0; n > 0; n--) t.Glimpses.Add(Text(), Text());      // up to 1.0.0 there were none
+                if (r.BaseStream.Position < bytes.Length) t.Unseen = Texts();
                 t.Number();
                 return t;
             }

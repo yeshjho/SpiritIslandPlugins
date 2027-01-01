@@ -139,9 +139,12 @@ namespace SpiritIslandReplay
             catch (Exception e) { Failed(e); }
         }
 
+        /// <summary>So many answers in a row that lead no further were never needed in a game that was found: then it says so, and what there is can be watched.</summary>
+        private const int Long = 500;
+
         private static IEnumerator Make(Game game, byte[] bytes, Entry of, Action changed)
         {
-            byte[] made = null; Exception error = null; float done = 0f; bool cancel = false, over = false;
+            byte[] made = null; Exception error = null; float done = 0f; int vain = 0; bool cancel = false, enough = false, over = false, offered = false;
             var dialog = new Dialog("", Cancel, () => cancel = true);
             new Thread(() =>
             {
@@ -152,15 +155,17 @@ namespace SpiritIslandReplay
                     try { name = Cache.Name(bytes, of.Version, rules); made = Cache.Read(name); }
                     catch (Exception e) { Plugin.Log.LogWarning("The kept replays are of no use: " + e); }
                     if (made != null) name = null;
-                    else made = (byte[])rules("make", new object[] { bytes, (Action<float>)(p => done = p), (Func<bool>)(() => cancel) });
+                    else made = (byte[])rules("make", new object[] { bytes, (Action<float>)(p => done = p), (Func<bool>)(() => cancel || enough), (Action<int>)(n => vain = n) });
                 }
                 catch (Exception e) { error = e; }
                 over = true;
-                if (name != null && error == null && !cancel) Cache.Write(name, made);
+                if (name != null && error == null && !cancel && !enough) Cache.Write(name, made);
             }, 64 << 20) { IsBackground = true, Name = "Replay answers" }.Start();
             while (!over && !cancel)
             {
-                dialog.Text(done > 0f ? Words.Of("기록에서 게임을 되짚고 있습니다...", "Reconstructing the game from its record...") + $"\n{Mathf.RoundToInt(done * 100f)}%" : Words.Of("리플레이를 여는 중...", "Opening the replay..."));
+                if (vain > Long && !offered) { offered = true; dialog.Add(Words.Of("여기까지 재생", "Play up to here"), () => enough = true, left: true, stays: true); }
+                dialog.Text(done <= 0f || enough ? Words.Of("리플레이를 여는 중...", "Opening the replay...") : Words.Of("기록에서 게임을 되짚고 있습니다...", "Reconstructing the game from its record...") + $"\n{Mathf.RoundToInt(done * 100f)}%"
+                    + (vain <= Long || enough ? "" : "\n\n" + Words.Of("여기서 기록과 맞지 않아서 다른 길을 찾고 있습니다.\n오래 걸릴 수 있습니다.", "Something does not match the record here, and another way is being looked for.\nThis can take long.")));
                 yield return null;
             }
             if (cancel) yield break;
@@ -170,12 +175,12 @@ namespace SpiritIslandReplay
             {
                 var t = Tape.From(made);
                 Plugin.Log.LogInfo($"{t.Steps.Count} answers, {t.Turns.Count} of {t.LastTurn + 1} turns{(t.Complete ? "" : ", not to the end: " + t.Failure)}");
-                RecordStore.Keep(of, t.Complete ? (int?)null : t.Turns.Count == 0 ? 0 : t.ReachedTurn + 1);
-                Told = t.Complete ? "되짚음" : $"{(t.Turns.Count == 0 ? "되짚지 못함" : $"{t.ReachedTurn + 1}턴까지만 되짚음")}: {t.Failure}";
+                if (!enough || t.Turns.Count == 0) RecordStore.Keep(of, t.Complete ? (int?)null : t.Turns.Count == 0 ? 0 : t.ReachedTurn + 1);
+                Told = t.Complete ? "되짚음" : $"{(t.Turns.Count == 0 ? "되짚지 못함" : $"{t.ReachedTurn + 1}턴까지만 되짚음")}{(enough ? ", 더 기다리지 않음" : "")}: {t.Failure}";
                 changed();
                 if (Limits.Of(of, out string why) == Limit.All) { Sorry(why); yield break; }
-                last = game; tape = t; about = of;
-                if (t.Complete) Play();
+                last = enough ? null : game; tape = t; about = of;
+                if (t.Complete || enough) Play();
                 else new Dialog(why, Words.Of("재생", "Play"), Play, Cancel);
             }
             catch (Exception e) { Failed(e); }

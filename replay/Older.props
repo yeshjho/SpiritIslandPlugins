@@ -2,6 +2,7 @@
   <!-- What the engine of this version does not have yet, for Older.cs. Seen from the names in the DLL (Engine), so that nobody has to keep a list
        of versions. The number is the last version without it. -->
   <PropertyGroup>
+    <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('GetDummyIslandPieces'))">$(DefineConstants);NO_STAND_INS</DefineConstants>                   <!-- 1.0.9699.27002 -->
     <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('IgnoreSourceChecks'))">$(DefineConstants);NO_EXTRA_TARGET</DefineConstants>                  <!-- 1.0.9766.42849 -->
     <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('IslandLocationController'))">$(DefineConstants);ONLY_LANDS</DefineConstants>                 <!-- 1.0.9699.27002 -->
     <DefineConstants Condition="!$([System.IO.File]::ReadAllText('$(Engine)').Contains('RemovePieceFromMatchingInvaderCard'))">$(DefineConstants);ONE_RAVAGE_ONLY</DefineConstants>  <!-- 1.0.9651.25916 -->

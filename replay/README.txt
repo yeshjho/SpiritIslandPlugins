@@ -1,4 +1,4 @@
-정령섬 게임 기록과 리플레이 (Spirit Island Replay 1.0.0)
+정령섬 게임 기록과 리플레이 (Spirit Island Replay 1.0.1)
 
 끝까지 한 판을 메인 메뉴의 목록에서 골라 결과 화면을 다시 열고, 게임 화면에서 처음부터 다시 볼 수 있습니다.
 한글 패치가 있으면 한국어로, 없으면 영어로 나옵니다. (There is a short manual in English at the end.)
@@ -18,6 +18,7 @@
        이어서 한 판이면 '웨이브 결과'로 앞 웨이브의 결과를 볼 수 있습니다.
 [리플레이] 결과 화면에서 '리플레이'를 누릅니다. 목록에서 연 결과 화면에도 있고, 판이 막 끝난 다음의 결과 화면에도 있습니다.
        처음 여는 판은 기록에서 선택을 되짚느라 몇 초 (여럿이 오래 한 판은 10초 남짓) 걸립니다. 다음부터는 바로 열립니다.
+       기록과 맞는 길을 오래 찾지 못하면 '여기까지 재생' 버튼이 나옵니다. 누르면 그때까지 되짚은 데까지만 재생합니다.
 
 리플레이 화면
 [패널] 윗줄: 턴 번호를 누르면 그 턴의 처음으로 갑니다. '속도'는 누를 때마다 보통, 빠르게, 연출 없이, 느리게로 바뀝니다.
@@ -58,6 +59,7 @@ Games that were played before the plugin was installed are there, too. The plugi
 - Install: close the game and unzip into the game folder. BepInEx 5 is needed. To remove it, delete BepInEx\plugins\SpiritIslandReplay.
 - List: the explorer 'Game History' is on the mountain to the right of the statistics. Click a game for its result screen, and there 'Replay'.
 - Signs: yellow means that the replay may differ from the real game, red that it cannot be replayed. Point at a sign to see why.
+- The first time, the game has to be reconstructed from its record, which takes some seconds. If it gets stuck, 'Play up to here' plays what there is.
 - Panel: the numbers go to a turn. Below are the previous turn, phase and action, pause, and the next action, phase and turn. Drag it anywhere.
 - Leave: press Esc, then 'Leave Replay'.
 - Report: click the beetle on the panel or press F9. The replay file helps a lot. The names and Steam numbers of the players are taken out of it.

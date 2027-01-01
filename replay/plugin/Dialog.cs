@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -16,9 +17,10 @@ namespace SpiritIslandReplay
         private readonly GameObject root;
         private readonly RectTransform box;
         private readonly TextMeshProUGUI label;
+        private readonly List<RectTransform> buttons = new List<RectTransform>();
         private string shown;
 
-        /// <summary>One or two buttons: text and what it does. A button closes the message first.</summary>
+        /// <summary>One or two buttons: text and what it does.</summary>
         public Dialog(string text, string first, UnityAction onFirst, string second = null, UnityAction onSecond = null)
         {
             var canvas = Ui.Canvas(null, "Replay Dialog", 50);
@@ -28,10 +30,18 @@ namespace SpiritIslandReplay
             box = Ui.Box(canvas, "Box", middle, Vector2.zero, Vector2.zero);
             Ui.Paint(box, "ParchmentBoxSquare", Color.white, sliced: true);
             label = Ui.Label(Ui.Box(box, "Text", new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(Wide, High)), "", 21f);
+            label.enableWordWrapping = true;
             Text(text);
-            void Add(string name, float x, UnityAction click) => Ui.Button(Ui.Box(box, name, new Vector2(0.5f, 0f), new Vector2(x, 16f), new Vector2(170f, 50f)), name, 20f, () => { Close(); click?.Invoke(); });
-            Add(first, second == null ? 0f : -95f, onFirst);
-            if (second != null) Add(second, 95f, onSecond);
+            Add(first, onFirst);
+            if (second != null) Add(second, onSecond);
+        }
+
+        /// <summary>One more button, to the right of the others, or to their left. It closes the message first, or the message stays.</summary>
+        public void Add(string name, UnityAction click, bool left = false, bool stays = false)
+        {
+            var button = Ui.Box(box, name, new Vector2(0.5f, 0f), Vector2.zero, new Vector2(170f, 50f)); buttons.Insert(left ? 0 : buttons.Count, button);
+            Ui.Button(button, name, 20f, () => { if (!stays) Close(); click?.Invoke(); });
+            for (int i = 0; i < buttons.Count; i++) buttons[i].anchoredPosition = new Vector2(190f * i - 95f * (buttons.Count - 1), 16f);
         }
 
         public void Text(string text)

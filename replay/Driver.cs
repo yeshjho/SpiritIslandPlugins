@@ -41,7 +41,8 @@ namespace SpiritIslandReplay
 
         // The rules go through the pieces in the order in which they came into the game. When a game is opened again they come place by place, and
         // where the rules take the first of several pieces it is another one. So a state has their order behind the game, and the sign at the end
-        // tells that it has. A game that the players themselves had closed and opened again has none: for them it was the order of the places.
+        // tells that it has. A game that the players themselves had closed and opened again has none: for them it was the order of the places. What the
+        // rules keep about neighbours comes with it (Glance), for the same reason.
         const int Ordered = 0x5244524F;
 
         /// The game as it is, to be opened with Order.
@@ -49,7 +50,7 @@ namespace SpiritIslandReplay
         /// The same, but another thread writes it down while the game goes on: that takes ten times as long as the copy it is made from.
         public static Task<byte[]> Later(GameController gc) { var game = Cloner.Clone(gc.Game); var names = Listed(gc); return Task.Run(() => State(game, names)); }
 
-        static List<string>[] Listed(GameController gc) => new[] { gc.PieceControllers.Select(p => p.Identifier).ToList(), gc.CardControllers.Select(c => c.Identifier).ToList() };
+        static List<string>[] Listed(GameController gc) => new[] { gc.PieceControllers.Select(p => p.Identifier).ToList(), gc.CardControllers.Select(c => c.Identifier).ToList(), Glance.Memory(gc).ToList() };
         static byte[] State(Game game, List<string>[] names)
         {
             using (var m = new MemoryStream()) using (var w = new BinaryWriter(m))
@@ -70,23 +71,25 @@ namespace SpiritIslandReplay
                 r.BaseStream.Position = state.Length - 8;
                 int from = r.ReadInt32(); if (r.ReadInt32() != Ordered) return;
                 r.BaseStream.Position = from;
-                foreach (var all in new[] { "_pieceControllers", "_cardControllers" }) Sort(All(gc, all), Enumerable.Range(0, r.ReadInt32()).Select(i => r.ReadString()).ToArray(), null);
-                gc.Flush();
+                string[] Names() => Enumerable.Range(0, r.ReadInt32()).Select(i => r.ReadString()).ToArray();
+                foreach (var all in new[] { "_pieceControllers", "_cardControllers" }) Sort(All(gc, all), Names(), null);
+                gc.Flush(); if (r.BaseStream.Position < state.Length - 8) Glance.Remember(gc, Names());
             }
         }
 
         // Where the players had opened the game again and this one goes on instead, it needs the order that game had from there on. A piece may have
         // another number in it. Then it is known by what it looks like and where it is.
 
-        /// The order in which the rules go through the pieces, the cards, the effects, and through all that are asked about a certain thing.
-        public static Dictionary<string, string[]> Orders(GameController gc) => Rows(gc).ToDictionary(r => r.Key, r => Of(r.Value).Select(Known).ToArray());
+        /// The order in which the rules go through the pieces, the cards, the effects, and through all that are asked about a certain thing. And what they keep about neighbours.
+        public static Dictionary<string, string[]> Orders(GameController gc) { var all = Rows(gc).ToDictionary(r => r.Key, r => Of(r.Value).Select(Known).ToArray()); all.Add(Neighbours, Glance.Memory(gc)); return all; }
+        const string Neighbours = "neighbours";
 
         /// Puts everything into the order it has in another game with the same look. What is not there comes last. Those that are asked have been
         /// added on the way, some for good though it was for once: when a game is opened again they are gone, so here they go too.
         public static void Order(GameController gc, Dictionary<string, string[]> like)
         {
             foreach (var row in Rows(gc)) if (like.TryGetValue(row.Key, out var order)) Sort(row.Value, order, Of(row.Value).Select(Known));
-            gc.Flush();
+            gc.Flush(); if (like.TryGetValue(Neighbours, out var kept)) Glance.Remember(gc, kept);
         }
 
         static string Known(BaseController c) => c.GetType().Name + " " + c.Descriptor + End + c.Identifier;
@@ -154,11 +157,11 @@ namespace SpiritIslandReplay
             // the game only asks whether to show an action when there is something to show it
             GC.OnShouldNotifyWillPerformActionInvoker += a => { settings.Tell(a); return false; };
             GC.OnWillPerformActionInvoker += a => null;
-            _continuing = continuing; _settings = settings;
+            _continuing = continuing; _settings = settings; Glance.Watch(GC, settings, () => _now != null); StandIns.Put(GC, settings);
         }
 
         readonly bool _continuing; readonly Settings _settings;
-        public void Begin() { Settings.Shown(GC); Start(GC.StartGame(_continuing)); Settle(); }
+        public void Begin() { Settings.Shown(GC); _settings.Count(GC.Game); Start(GC.StartGame(_continuing)); Settle(); }
 
         object Start(IEnumerator e)
         {
@@ -235,6 +238,7 @@ namespace SpiritIslandReplay
 
         public void Proceed(Activation a)
         {
+            _settings.Count(GC.Game);
             if (IsExclusive(a))
             {
                 _chosen = a;
@@ -247,6 +251,7 @@ namespace SpiritIslandReplay
         /// Everything that goes on without a player: the start button and the next step of the turn.
         public bool Advance()
         {
+            _settings.Count(GC.Game);
             var st = GC.Activations.OfType<StartOfGameActivation>().FirstOrDefault(a => a.CanBeUsedByView);
             if (st != null) { Start(st.Proceed()); Settle(); return true; }
             if (!GC.IsGameOver && GC.IsReadyToEnterNextState) { Start(GC.EnterNextState()); Settle(); return true; }

@@ -19,6 +19,12 @@ namespace SpiritIslandReplay
         /// Whether the players are asked which of its neighbours an isolated land keeps. There is a switch for that in the menu, and without it the
         /// game decides, except for the actions of the players.
         public Func<SetAdjacencyActivation, bool> Near = a => true;
+        /// What the screen had been told here before the rules asked, one of the words of Glance. null: nothing, the rules asked first.
+        public Func<Glance.Point, string> Glanced = p => null;
+        /// The pieces of the recorded game that were only made for a preview (StandIns).
+        public HashSet<string> Unseen = new HashSet<string>();
+        /// To be told before an answer and before every action: then the next piece gets the number it had.
+        public void Count(Game g) => StandIns.Pass(g, Unseen);
         /// The boards that are added during the game, in their order. null: nobody knows.
         public string[] Boards;
 
@@ -30,7 +36,7 @@ namespace SpiritIslandReplay
         /// To be told before every action (GameViewController.CheckActionForFinderSpecialRule).
         public void Tell(GameAction action)
         {
-            var gc = action.GameController; var state = gc.StateController;
+            var gc = action.GameController; var state = gc.StateController; Count(gc.Game);
             var finder = gc.SpiritControllers.FirstOrDefault(s => s.Identifier == "FinderOfPathsUnseen");
             if (finder != null) finder.AskWays(state != null && (state.IsInvaderPhase || state.IsSlowPower && action.SourceScenarioController is TheGreatRiverScenarioController) && Ways(action));
             gc.SetAskAdjacenciesForRuleActions(true);
@@ -54,6 +60,10 @@ namespace SpiritIslandReplay
         static IEnumerable<string> Names(GameAction a)
         {
             if (!string.IsNullOrEmpty(a.Descriptor)) yield return a.Descriptor;
+            // which lands the card is about can be changed before the question comes, and then it is in its name, too, after what is done there ('Fortune Seekers'). No other name of an action
+            // changes in between
+            if (a is ResolveInvaderCardAction card && $"{a.GetType().Name}-{card.InvaderCardBeingResolved.Descriptor}-" is var its && a.Descriptor?.StartsWith(its, StringComparison.Ordinal) == true)
+                yield return a.Descriptor.Substring(0, a.Descriptor.IndexOf('-', its.Length) + 1);
             if (string.IsNullOrEmpty(a.Descriptor) || a is ResolveEventCardAction || a is ResolveFearCardAction || a is ResolveInvaderCardAction) yield return "-";
         }
         static readonly Regex Before = new Regex("^SetAdjacency-FinderOfPathsUnseen--(SpiritUniqueAction-FinderOfPathsUnseen-+True-+)?", RegexOptions.Compiled);
