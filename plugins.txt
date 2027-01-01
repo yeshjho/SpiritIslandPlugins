@@ -30,6 +30,16 @@ zip: https://github.com/yeshjho/SpiritIslandPlugins/releases/download/minipresen
 sha256: 2418395c313cebc13bd3c2b27c72aa2577fd32b125d56bb4c74ad3d9beb8daa1
 1.0.0: - 처음 나온 판입니다.
 
+[yeshjho.spiritisland.randomizer]
+file: SpiritIslandRandomizer.dll
+name: 무작위 선택기
+about: 새 게임 화면에서 주사위를 굴려 정령, 지도, 적대국, 시나리오를 정한 확률대로 뽑습니다.
+offer: yes
+version: 1.0.0
+zip: https://github.com/yeshjho/SpiritIslandPlugins/releases/download/randomizer-1.0.0/SpiritIslandRandomizer.zip
+sha256: 545636e93f24a6e9aa0bd37b9f9fef3fc6c368326cf327874bf2602756f6d5e9
+1.0.0: - 처음 나온 판입니다.
+
 [yeshjho.spiritisland.replay]
 file: SpiritIslandReplay.dll
 name: 게임 기록과 리플레이
