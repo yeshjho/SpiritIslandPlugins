@@ -1,7 +1,10 @@
-// BepInEx 5 plugin: a search bar in the card library, on the tabs with the spirits, the power cards and the other cards.
+// BepInEx 5 plugin: a search bar in the card library, on the tabs with the spirits, the power cards and the other cards, and in a game over
+// the window of a deck of power cards.
 //  - Search, Query, Index: what is found and in which order. They know nothing of the screen.
-//  - Library: where the game's card library is hooked. Shelf: one tab, its tiles and what is seen of them. Bar: what one types in, the list
-//    under it and what is beside it. Help: how to search, in the words of Usage. Ui: the small parts of all these.
+//  - Library: where the game's card library is hooked. Shelf: one tab, its tiles and what is seen of them. Deck: the same for the window of a
+//    deck in a game.
+//  - Bar: what one types in, the list under it and what is beside it. Help: how to search, in the words of Usage. Lines: the small lines under
+//    the tiles. Ui: the small parts of all these.
 //  - Korean comes from the Korean patch, if it is installed; without it only English is searched. The two do not need each other.
 //  - A plugin's own Start, Update and coroutines never run in this game (the object is destroyed when the game starts); everything
 //    here starts from Harmony patches and runs on objects of the scene.
@@ -17,7 +20,7 @@ namespace SpiritIslandCardSearch
     [BepInPlugin(Id, "Spirit Island Card Search", Version)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Id = "yeshjho.spiritisland.cardsearch", Version = "1.0.1";
+        public const string Id = "yeshjho.spiritisland.cardsearch", Version = "1.1.0";
 
         internal static ManualLogSource Log;
         /// <summary>The boxes beside the search bar: what else is among the power cards, and whether the aspects are among the spirits.</summary>
@@ -30,9 +33,15 @@ namespace SpiritIslandCardSearch
             Uniques = Config.Bind("Power cards", "UniqueCards", false, "Show the unique power cards of the spirits as well (the box beside the search bar)");
             Innates = Config.Bind("Power cards", "InnatePowers", false, "Show the innate powers of the spirits as well (the box beside the search bar)");
             Aspects = Config.Bind("Spirits", "Aspects", false, "Show every aspect behind its spirit, as a tile of its own (the box beside the search bar)");
-            var harmony = new Harmony(Id);
-            try { Library.Patch(harmony); Log.LogInfo("The card library has a search bar."); }
-            catch (Exception e) { harmony.UnpatchSelf(); Log.LogError("The card library has no search bar: " + e); }
+            // each on its own: when an update of the game breaks one of them the other stays
+            Patch("The card library", Id, Library.Patch); Patch("The window of a deck", Id + ".deck", Deck.Patch);
+        }
+
+        private static void Patch(string what, string id, Action<Harmony> patch)
+        {
+            var harmony = new Harmony(id);
+            try { patch(harmony); Log.LogInfo(what + " has a search bar."); }
+            catch (Exception e) { harmony.UnpatchSelf(); Log.LogError(what + " has no search bar: " + e); }
         }
 
         internal static void Failed(string what, Exception e)

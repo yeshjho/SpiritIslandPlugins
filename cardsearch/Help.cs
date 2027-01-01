@@ -11,12 +11,12 @@ namespace SpiritIslandCardSearch
         private readonly GameObject panel, around;
         public bool Open => panel.activeSelf;
 
-        /// <summary>place: the bar. A press anywhere else closes it; the bar and what is beside it stay in reach.</summary>
-        public Help(RectTransform place, TMP_FontAsset font, TMP_FontAsset small, bool korean, Condition[] conditions)
+        /// <summary>place: the bar, and how far from its middle the help is. A press anywhere else closes it; the bar and what is beside it stay in reach.</summary>
+        public Help(RectTransform place, float middle, TMP_FontAsset font, TMP_FontAsset small, bool korean, Condition[] conditions)
         {
             var everywhere = Ui.New("Around", place); everywhere.SetAsFirstSibling(); everywhere.sizeDelta = new Vector2(6000, 6000); Ui.Press(everywhere, null, Close); Ui.Paint(everywhere, new Color(0, 0, 0, 0)); around = everywhere.gameObject;
 
-            var edge = Ui.New("Help", place); edge.anchorMin = edge.anchorMax = new Vector2(.5f, 0); edge.pivot = new Vector2(.5f, 1); edge.anchoredPosition = new Vector2(0, -9); Ui.Paint(edge, Ui.Gold); Ui.Press(edge, null, Close); panel = edge.gameObject;
+            var edge = Ui.New("Help", place); edge.anchorMin = edge.anchorMax = new Vector2(.5f, 0); edge.pivot = new Vector2(.5f, 1); edge.anchoredPosition = new Vector2(middle, -9); Ui.Paint(edge, Ui.Gold); Ui.Press(edge, null, Close); panel = edge.gameObject;
             var paper = Ui.New("Paper", edge); Ui.Fill(paper, 1.5f, 1.5f); Ui.Paint(paper, new Color(.13f, .09f, .06f, .985f)).raycastTarget = false;
             float y = 14; Put(paper, font, 21, Ui.Bright, Edge, y, Width - 2 * Edge, 28).text = korean ? "검색 사용법" : "How to search"; y += 36;
             foreach (var part in Usage.Of(korean, conditions))

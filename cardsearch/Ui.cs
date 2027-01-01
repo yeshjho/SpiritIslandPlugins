@@ -1,5 +1,6 @@
 // Small parts of the screen: places, colors, labels, what can be pressed, and the two drawn signs.
 using System;
+using System.Linq;
 using Handelabra.SpiritIsland.View;
 using TMPro;
 using UnityEngine;
@@ -41,11 +42,25 @@ namespace SpiritIslandCardSearch
 
         public static Spot Press(RectTransform t, Image face, Action pressed) { var s = t.gameObject.AddComponent<Spot>(); s.Face = face; s.Pressed = pressed; return s; }
 
-        /// <summary>A font of the library's own labels, which are Korean with the Korean patch.</summary>
-        public static TMP_FontAsset Font(CardBrowserViewController screen, string name)
+        /// <summary>A font of the game's own labels, which are Korean with the Korean patch: of those in here, or else in the scene around it.</summary>
+        public static TMP_FontAsset Font(Component near, string name)
         {
-            foreach (var root in screen.gameObject.scene.GetRootGameObjects()) foreach (var label in root.GetComponentsInChildren<TextMeshProUGUI>(true)) if (label.font != null && label.font.name == name) return label.font;
-            return screen.NavigationBar.GetComponentInChildren<TextMeshProUGUI>(true)?.font;
+            TMP_FontAsset any = null;
+            foreach (var root in new[] { near.gameObject }.Concat(near.gameObject.scene.GetRootGameObjects())) foreach (var label in root.GetComponentsInChildren<TextMeshProUGUI>(true))
+            {
+                if (label.font == null) continue; if (label.font.name == name) return label.font;
+                if (any == null) any = label.font;
+            }
+            return any;
+        }
+
+        /// <summary>Shows or hides a tile. True: that has changed something.</summary>
+        public static bool On(RectTransform tile, bool on)
+        {
+            if (tile == null || tile.gameObject.activeSelf == on) return false;
+            // a tooltip that is there, or about to come, would still be there when the tile is back
+            if (!on && tile.TryGetComponent<TooltipHelper>(out var tip) && tip.Tooltip != null && (tip.Tooltip.activeSelf || tip.IsInvoking(nameof(TooltipHelper.ShowTooltip)))) tip.HideTooltip();
+            tile.gameObject.SetActive(on); return true;
         }
 
         // ---- signs that none of the fonts has

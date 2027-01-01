@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- A search bar in the card library. Build: dotnet build -c Release, with GameDir set to the game install folder (with BepInEx 5
+  <!-- A search bar in the card library and over the decks in a game. Build: dotnet build -c Release, with GameDir set to the game install folder (with BepInEx 5
        installed). -->
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
@@ -12,7 +12,7 @@
     <ManagedDir Condition="'$(ManagedDir)' == ''">$(GameDir)\SpiritIsland_Data\Managed</ManagedDir>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Plugin.cs;Library.cs;Shelf.cs;Bar.cs;Help.cs;Usage.cs;Ui.cs;Index.cs;Query.cs;Search.cs" />
+    <Compile Include="Plugin.cs;Library.cs;Shelf.cs;Deck.cs;Lines.cs;Bar.cs;Help.cs;Usage.cs;Ui.cs;Index.cs;Query.cs;Search.cs" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="BepInEx"><HintPath>$(GameDir)\BepInEx\core\BepInEx.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(GameDir)\BepInEx\core\0Harmony.dll</HintPath><Private>false</Private></Reference>

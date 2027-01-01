@@ -1,8 +1,10 @@
 // The search itself, without anything of Unity or the game: texts, how a query is compared with them, and the order of what is found.
-//  - Hangul is taken apart into its letters (황 -> ㅎㅗㅏㅇ), spaces and signs are dropped, and the query may start at any syllable. How many
-//    letters differ is counted (edit distance); letters that are easily mixed up (ㅐ/ㅔ, ㄱ/ㅋ/ㄲ) count half. English: the same with its letters.
+//  - Hangul is taken apart into its letters (황 -> ㅎㅗㅏㅇ), spaces and signs are dropped, and the query may start at any syllable.
+//  - Only when nothing has what was typed, something may have been typed wrong. What differs has to be a slip that fingers or ears make (Slips),
+//    not just any letter: a key beside the right one, a key left out, one pressed twice, two in the wrong order, letters that sound the same.
+//    It begins where a word begins, and half of the syllables have to be right. 황그 is one letter away from 화의, and nobody types it for that.
 //  - Single consonants in the query (ㅎㄱㅇ, 황ㄱ) stand for syllables that begin with them. Only titles are searched for those.
-//  - Left out letters (황금유혹 for 황금의 유혹) and words in another order (유혹 황금) are found too.
+//  - Words in another order (유혹 황금) are found too, and titles with something between (황금유혹 for 황금의 유혹), if no title has just what was typed.
 //  - The same keys may have been meant for the other keyboard layout (ekgks for 다한, tsd for ㅅㄴㅇ). Nearly every row of keys is found
 //    somewhere in English, so English letters are always read both ways; Hangul is read as English only when it finds nothing.
 using System;
@@ -26,6 +28,12 @@ namespace SpiritIslandCardSearch
         public static bool IsConsonant(char c) => c >= 'ㄱ' && c <= 'ㅎ';
         public static bool HasFinal(char c) => IsSyllable(c) && (c - '가') % 28 != 0;
         public static char Initial(char syllable) => Initials[(syllable - '가') / 588];
+        /// <summary>수홉 -> 수호ㅂ: the last consonant may belong to what comes next. Null if there is none at the end.</summary>
+        public static string Loosen(string text)
+        {
+            char c = text.Length == 0 ? ' ' : text[text.Length - 1]; if (!HasFinal(c)) return null; var final = Finals[(c - '가') % 28];
+            return text.Substring(0, text.Length - 1) + (char)(c - (c - '가') % 28 + (final.Length == 2 ? Array.IndexOf(Finals, final.Substring(0, 1)) : 0)) + final[final.Length - 1];
+        }
         /// <summary>ㄲ is ㄱ with the shift key.</summary>
         public static bool IsDouble(char two, char one) { int i = "ㄲㄸㅃㅆㅉ".IndexOf(two); return i >= 0 && "ㄱㄷㅂㅅㅈ"[i] == one; }
 
@@ -69,7 +77,7 @@ namespace SpiritIslandCardSearch
             return any ? text.ToString() : null;
         }
 
-        private static readonly Dictionary<char, string> keyOfLetter = MakeKeys();
+        internal static readonly Dictionary<char, string> keyOfLetter = MakeKeys();
         private static Dictionary<char, string> MakeKeys()
         {
             var keys = new Dictionary<char, string>();
@@ -94,6 +102,48 @@ namespace SpiritIslandCardSearch
         public static string Other(string typed) { var other = In(typed) ? ToKeys(typed) : FromKeys(typed); return other == typed ? null : other; }
     }
 
+    /// <summary>What it costs that one letter was typed for another. 1: they sound the same, or only the shift key is missing. 2: their keys are beside each other. Odd: nobody does that, and only a long text is found all the same.</summary>
+    internal static class Slips
+    {
+        public const int Odd = 5, OddLatin = 4;
+        private static readonly string[] Same = { "ㅐㅔ", "ㅒㅖ", "ㅔㅖ", "ㄱㅋㄲ", "ㄷㅌㄸ", "ㅂㅍㅃ", "ㅅㅆ", "ㅈㅊㅉ" }, Rows = { "qwertyuiop", "asdfghjkl", "zxcvbnm" };
+        private const string Stops = "ㄷㅅㅆㅈㅊㅌㅎ", Vowels = "aeiouy";        // what sounds the same at the end of a syllable (꼿, 꽃); what is mixed up in English words
+        private const int Count = 'ㅣ' - 'ㄱ' + 1 + 26;
+        private static readonly int[] costs = Make();
+
+        private static int Number(char c) => c >= 'ㄱ' && c <= 'ㅣ' ? c - 'ㄱ' : c >= 'a' && c <= 'z' ? 'ㅣ' - 'ㄱ' + 1 + c - 'a' : -1;
+
+        private static int[] Make()
+        {
+            var costs = new int[Count * Count]; bool Both(string s, char a, char b) => s.IndexOf(a) >= 0 && s.IndexOf(b) >= 0;
+            var letters = Enumerable.Range('ㄱ', 'ㅣ' - 'ㄱ' + 1).Concat(Enumerable.Range('a', 26)).Select(c => (char)c).ToArray();
+            foreach (char a in letters) foreach (char b in letters)
+            {
+                int cost = a == b ? 0 : Same.Any(s => Both(s, a, b)) ? 1 : a <= 'z' ? Beside(a, b) || Both(Vowels, a, b) || Both("ck", a, b) || Both("cs", a, b) ? 2 : OddLatin : Beside(a, b) ? Shift(a) == Shift(b) ? 2 : 3 : Odd;
+                costs[Number(a) * Count + Number(b)] = a <= 'z' == b <= 'z' ? cost : Odd;
+            }
+            return costs;
+        }
+
+        private static char Key(char letter) => letter <= 'z' ? letter : Hangul.keyOfLetter.TryGetValue(letter, out var key) ? key[0] : ' ';
+        private static bool Shift(char letter) => char.IsUpper(Key(letter));
+
+        /// <summary>The rows are a little further to the right each, so that a key has two neighbours above and two below.</summary>
+        public static bool Beside(char a, char b)
+        {
+            a = char.ToLowerInvariant(Key(a)); b = char.ToLowerInvariant(Key(b)); int i = Array.FindIndex(Rows, r => r.IndexOf(a) >= 0), j = Array.FindIndex(Rows, r => r.IndexOf(b) >= 0); if (i < 0 || j < 0) return false;
+            int x = Rows[i].IndexOf(a), y = Rows[j].IndexOf(b); return i == j ? Math.Abs(x - y) == 1 : Math.Abs(i - j) == 1 && (x == y || (i < j ? x == y + 1 : y == x + 1));
+        }
+
+        /// <summary>a was typed where b is. end: both are the consonant at the end of a syllable.</summary>
+        public static int Cost(char a, char b, bool end)
+        {
+            if (a == b) return 0; int i = Number(a), j = Number(b); if (i < 0 || j < 0) return Odd;
+            int cost = costs[i * Count + j]; return cost > 1 && end && Stops.IndexOf(a) >= 0 && Stops.IndexOf(b) >= 0 ? 1 : cost;
+        }
+        public static bool IsVowel(char latin) => Vowels.IndexOf(latin) >= 0;
+    }
+
     /// <summary>A text to be searched. Shown is what can be shown of it: no tags, words for the icons.</summary>
     internal sealed class Text
     {
@@ -103,15 +153,17 @@ namespace SpiritIslandCardSearch
         public readonly bool[] Starts;         // a letter that begins a syllable, a word or a number
         public readonly bool[] WordStarts;
         public readonly string Syllables;      // characters of Shown without spaces and signs
-        public readonly int[] SyllableAt;
+        public readonly int[] SyllableAt, SyllableKey;     // for each of them its place in Shown, and where it begins in Key
         public readonly bool[] SyllableStartsWord;
+        public readonly int[] Particle;        // for each letter that begins a word: where the last syllable of the word before begins, if that is a particle (황금의), otherwise -1
         public readonly bool Hangul, Latin;    // which letters there are
+        private const string Particles = "의를을이가은는에로와과도만";
 
         public Text(string shown)
         {
             Shown = shown ?? "";
             var key = new StringBuilder(); var at = new List<int>(); var starts = new List<bool>(); var words = new List<bool>();
-            var syllables = new StringBuilder(); var syllableAt = new List<int>(); var syllableWord = new List<bool>();
+            var syllables = new StringBuilder(); var syllableAt = new List<int>(); var syllableKey = new List<int>(); var syllableWord = new List<bool>();
             bool word = true, latin = false;
             for (int i = 0; i < Shown.Length; i++)
             {
@@ -120,22 +172,24 @@ namespace SpiritIslandCardSearch
                 if (!char.IsLetterOrDigit(c)) { word = true; continue; }
                 bool hangul = SpiritIslandCardSearch.Hangul.IsSyllable(c) || SpiritIslandCardSearch.Hangul.IsLetter(c);
                 bool start = word || hangul || !latin;
-                bool first = true;
+                bool first = true; syllableKey.Add(key.Length);
                 if (hangul) Hangul = true; else if (c >= 'a' && c <= 'z') Latin = true;
                 foreach (char l in SpiritIslandCardSearch.Hangul.Letters(c)) { key.Append(l); at.Add(i); starts.Add(first && start); words.Add(first && word); first = false; }
                 syllables.Append(c); syllableAt.Add(i); syllableWord.Add(word);
                 word = false; latin = !hangul;
             }
             Key = key.ToString(); At = at.ToArray(); Starts = starts.ToArray(); WordStarts = words.ToArray();
-            Syllables = syllables.ToString(); SyllableAt = syllableAt.ToArray(); SyllableStartsWord = syllableWord.ToArray();
+            Syllables = syllables.ToString(); SyllableAt = syllableAt.ToArray(); SyllableKey = syllableKey.ToArray(); SyllableStartsWord = syllableWord.ToArray();
+            Particle = Enumerable.Repeat(-1, Key.Length + 1).ToArray(); for (int i = 2; i < Syllables.Length; i++) if (SyllableStartsWord[i] && !SyllableStartsWord[i - 1] && Particles.IndexOf(Syllables[i - 1]) >= 0) Particle[SyllableKey[i]] = SyllableKey[i - 1];
         }
     }
 
-    /// <summary>Where a query was found. Cost: 0 as typed, 2 for each letter that differs.</summary>
+    /// <summary>Where a query was found. Cost: 0 as typed, 1 or 2 for each slip.</summary>
     internal struct Hit
     {
         public int Cost, From, To;             // From, To: characters of Text.Shown, To behind the last
         public int Place;                      // 0 at the start of the text, 1 at the start of a word, 2 inside a word
+        public bool Parts;                     // something between was left out
         public static readonly Hit None = new Hit { Cost = int.MaxValue };
         public bool Found => Cost != int.MaxValue;
         public bool Better(Hit than) => Cost != than.Cost ? Cost < than.Cost : Place < than.Place;
@@ -144,13 +198,14 @@ namespace SpiritIslandCardSearch
     /// <summary>A query, or one word of it.</summary>
     internal sealed class Needle
     {
-        private readonly Text letters;
+        private readonly Text letters, loose;
         private readonly string key, syllables;
-        private readonly bool consonants, initials, latin, single, finalOpen, strict;
-        private readonly int syllableCount;
+        private readonly bool consonants, initials, latin, single, finalOpen, broken, strict;
+        private readonly int[] extra;          // what it costs that a letter is one too many
+        private const int Far = 1000, Long = 14;
         public bool Empty => key.Length == 0;
 
-        /// <summary>strict: a short word is not found with a wrong letter, only with one that is easily mistaken (ㅐ, ㅔ).</summary>
+        /// <summary>strict: only what was typed, without slips.</summary>
         public Needle(string typed, bool strict)
         {
             this.strict = strict;
@@ -160,19 +215,33 @@ namespace SpiritIslandCardSearch
             syllables = string.Concat(text.Syllables.Select(c => Hangul.IsLetter(c) ? Hangul.Letters(c) : c.ToString()));
             consonants = text.Syllables.Any(Hangul.IsConsonant); initials = consonants && text.Syllables.All(Hangul.IsConsonant);
             latin = key.Length > 0 && key.All(c => c < 128);
-            syllableCount = syllables.Length;
-            single = syllableCount == 1;
+            single = syllables.Length == 1;
             finalOpen = key.Length > 0 && !Hangul.HasFinal(text.Syllables[text.Syllables.Length - 1]);
+            // 살ㅇ나: letters that are no syllable, before the end
+            broken = text.Syllables.Take(text.Syllables.Length - 1).Any(Hangul.IsLetter);
+            var apart = Hangul.Loosen(text.Syllables); if (apart != null) loose = new Text(apart);
+            if (!strict) extra = key.Select((c, i) => Extra(c, i)).ToArray();
         }
+
+        // The same key twice, and ㅅ between two words (파숫꾼). The one beside it only where it can be seen that something went wrong, and in English, where it may also be a mistake in writing.
+        private int Extra(char c, int i)
+        {
+            int odd = latin ? Slips.OddLatin : Slips.Odd; if (i == 0) return odd; char before = key[i - 1];
+            // what comes last is less likely a slip than the beginning of something else. But flames is flame
+            if (i == key.Length - 1) return latin && c == 's' && !letters.WordStarts[i] ? 2 : key.Length < Long ? Far : odd;
+            if (c == before || Silent(letters, i)) return 1;
+            return c == 'ㅅ' && IsFinal(letters, i) || latin && Slips.IsVowel(c) || (latin || broken) && (Slips.Beside(c, before) || Slips.Beside(c, key[i + 1])) ? 2 : odd;
+        }
+
+        // 먹이 is 머기
+        private static bool Silent(Text text, int i) => text.Key[i] == 'ㅇ' && text.Starts[i] && i > 0 && Hangul.IsConsonant(text.Key[i - 1]);
 
         private int Allowed(bool title)
         {
             int n = key.Length;
-            if (key.All(char.IsDigit)) return 0;
-            if (strict && n < 7) return !title || latin || n < 4 ? 0 : 1;
-            if (!title) return n < 6 ? 0 : 2;
-            if (latin) return n < 5 ? 0 : n < 9 ? 2 : n < 14 ? 4 : 6;
-            return n < 4 ? 0 : n < 8 ? 2 : n < 14 ? 4 : 6;
+            if (key.All(char.IsDigit) || letters.Hangul && single) return 0;
+            if (!title) return n < 8 ? 0 : 2;
+            return n < (latin ? 5 : 4) ? 0 : n < (latin ? 9 : 8) ? 2 : n < Long ? 4 : 6;
         }
 
         public Hit In(Text text, bool title)
@@ -184,10 +253,9 @@ namespace SpiritIslandCardSearch
             if (initials) return title ? Consonants(text) : Hit.None;
             var best = Exact(text);
             if (best.Cost == 0) return best;
-            if (consonants) { if (title) { var c = Consonants(text); if (c.Better(best)) best = c; } return best; }
-            int allowed = Allowed(title);
-            if (allowed > 0) { var f = Fuzzy(text, allowed); if (f.Better(best)) best = f; }
-            if (title && !best.Found) best = LeftOut(text);
+            if (consonants && title) { var c = Consonants(text); if (c.Better(best)) best = c; }
+            if (!strict && !best.Found) { int allowed = Allowed(title); if (allowed > 0) best = Fuzzy(text, allowed); }
+            if (title && !best.Found && !broken) { best = LeftOut(text, letters); if (!best.Found && loose != null) best = LeftOut(text, loose); }
             return best;
         }
 
@@ -202,8 +270,8 @@ namespace SpiritIslandCardSearch
                 // inside an English word from three letters on, but not from there into the next word: tsd is not in "beasts, destroy"
                 if (!text.Starts[at] && (!latin || key.Length < 3 || Array.IndexOf(text.WordStarts, true, at, key.Length) >= 0)) continue;
                 bool whole = end == text.Key.Length || text.At[end] != text.At[end - 1];
-                // 불 is not 부름, but 황그 may become 황금 and 부 may become 불
-                if (!whole && single && !finalOpen) continue;
+                // 불 is not 부름, but 황그 may become 황금 and 부 may become 불. 긱 may be 기괴, when there is no 긱
+                if (!whole && single && !finalOpen && strict) continue;
                 var hit = new Hit { Cost = whole ? 0 : 1, From = text.At[at], To = text.At[end - 1] + 1, Place = PlaceOf(text, at) };
                 if (hit.Better(best)) best = hit;
                 if (best.Cost == 0 && best.Place <= 1) break;
@@ -235,30 +303,34 @@ namespace SpiritIslandCardSearch
             return best;
         }
 
-        private static readonly string[] Alike = { "ㅐㅔ", "ㅒㅖ", "ㅓㅗ", "ㅡㅜ", "ㄱㅋㄲ", "ㄷㅌㄸ", "ㅂㅍㅃ", "ㅅㅆ", "ㅈㅊㅉ" };
-        private static readonly HashSet<int> alike = new HashSet<int>(Alike.SelectMany(g => g.SelectMany(a => g.Where(b => b != a).Select(b => a << 16 | b))));
-        private static int Swap(char a, char b) => a == b ? 0 : alike.Contains(a << 16 | b) ? 1 : 2;
+        private static bool IsFinal(Text text, int i) => !text.Starts[i] && Hangul.IsConsonant(text.Key[i]);
 
-        // Edit distance of the query to the best part of the text. A part starts where a syllable starts; in English where a word starts.
+        // Edit distance of the query to the best part of the text that begins with a word, with slips only.
         private Hit Fuzzy(Text text, int allowed)
         {
-            const int Far = 1000;
-            int n = text.Key.Length;
+            int n = text.Key.Length; var t = text.Key;
+            // the last letter: see Extra
+            int most = key.Length >= Long ? Far : Hangul.IsLetter(letters.Syllables[letters.Syllables.Length - 1]) ? 1 : 2;
             int[] before = null, last = new int[n + 1], now = new int[n + 1], fromBefore = null, fromLast = new int[n + 1], from = new int[n + 1];
-            var starts = latin ? text.WordStarts : text.Starts;
-            for (int j = 0; j <= n; j++) { last[j] = j < n && starts[j] ? 0 : Far; fromLast[j] = j; }
-            for (int i = 1; i <= key.Length; i++)
+            for (int j = 0; j <= n; j++) { last[j] = j < n && text.WordStarts[j] ? 0 : Far; fromLast[j] = j; }
+            for (int i = 1, before1 = 0; i <= key.Length; i++)
             {
-                now[0] = last[0] + 2; from[0] = 0; int least = now[0];
+                char q = key[i - 1]; int more = extra[i - 1]; bool final = IsFinal(letters, i - 1);
+                now[0] = last[0] + more; from[0] = 0; int least = now[0];
                 for (int j = 1; j <= n; j++)
                 {
-                    int cost = last[j - 1] + Swap(key[i - 1], text.Key[j - 1]), start = fromLast[j - 1];
-                    if (last[j] + 2 < cost) { cost = last[j] + 2; start = fromLast[j]; }
-                    if (now[j - 1] + 2 < cost) { cost = now[j - 1] + 2; start = from[j - 1]; }
-                    if (i > 1 && j > 1 && key[i - 1] == text.Key[j - 2] && key[i - 2] == text.Key[j - 1] && before[j - 2] + 2 < cost) { cost = before[j - 2] + 2; start = fromBefore[j - 2]; }
+                    char c = t[j - 1]; int cost = last[j - 1], start = fromLast[j - 1]; if (c != q) { int swap = Slips.Cost(q, c, final && IsFinal(text, j - 1)); cost += i == key.Length && swap > most ? Far : swap; }
+                    if (last[j] + more < cost) { cost = last[j] + more; start = fromLast[j]; }
+                    if (now[j - 1] + 1 < cost) { int less = now[j - 1] + (j > 1 && (c == t[j - 2] || Silent(text, j - 1)) ? 1 : 2); if (less < cost) { cost = less; start = from[j - 1]; } }
+                    if (i > 1 && j > 1 && q == t[j - 2] && key[i - 2] == c && before[j - 2] + 2 < cost) { cost = before[j - 2] + 2; start = fromBefore[j - 2]; }
+                    // 에 and 의
+                    if (q == 'ㅔ' && c == 'ㅣ' && j > 1 && t[j - 2] == 'ㅡ' && last[j - 2] + 1 < cost) { cost = last[j - 2] + 1; start = fromLast[j - 2]; }
+                    if (q == 'ㅣ' && c == 'ㅔ' && i > 1 && key[i - 2] == 'ㅡ' && before[j - 1] + 1 < cost) { cost = before[j - 1] + 1; start = fromBefore[j - 1]; }
+                    int left = text.Particle[j]; if (left > 0 && now[left] + 1 < cost) { cost = now[left] + 1; start = from[left]; }
                     now[j] = cost; from[j] = start; if (cost < least) least = cost;
                 }
-                if (least > allowed) return Hit.None;
+                // (two keys may cost less than the first of them)
+                if (least > allowed && before1 > allowed) return Hit.None; before1 = least;
                 var free = before ?? new int[n + 1]; before = last; last = now; now = free;
                 var freeFrom = fromBefore ?? new int[n + 1]; fromBefore = fromLast; fromLast = from; from = freeFrom;
             }
@@ -267,35 +339,49 @@ namespace SpiritIslandCardSearch
             {
                 if (last[j] > allowed || last[j] > best.Cost || fromLast[j] >= j) continue;
                 var hit = new Hit { Cost = Math.Max(1, last[j]), From = text.At[fromLast[j]], To = text.At[j - 1] + 1, Place = PlaceOf(text, fromLast[j]) };
-                if (hit.Better(best)) best = hit;
+                if (hit.Better(best) && (!letters.Hangul || Like(text, hit, last[j], j == n || text.At[j] != text.At[j - 1]))) best = hit;
             }
             return best;
         }
 
-        // 황금유혹 for 황금의 유혹: pieces of two syllables or more, in this order and not far apart
-        private Hit LeftOut(Text text)
+        // A slip leaves most syllables as they are: half of them have to be there. Of two also the second has to be all of a syllable (whole).
+        private bool Like(Text text, Hit hit, int cost, bool whole)
         {
-            if (latin || syllableCount < 3) return Hit.None;
-            var t = text.Syllables; var best = Hit.None;
+            int first = Array.BinarySearch(text.SyllableAt, hit.From), n = Array.BinarySearch(text.SyllableAt, hit.To - 1) - first + 1, k = syllables.Length;
+            if (k == 2 && !whole) return false;
+            if (cost <= 1) return true;
+            int[] last = new int[n + 1], now = new int[n + 1];
+            for (int i = 1; i <= k; i++)
+            {
+                for (int j = 1; j <= n; j++) now[j] = syllables[i - 1] == text.Syllables[first + j - 1] ? last[j - 1] + 1 : Math.Max(last[j], now[j - 1]);
+                var free = last; last = now; now = free;
+            }
+            return last[n] >= Math.Max(1, Math.Min(k, n) / 2);
+        }
+
+        // 황금유혹 for 황금의 유혹: pieces of two syllables or more, in this order and not far apart. The last piece may be shorter, and not finished (황금윻).
+        private Hit LeftOut(Text text, Text query)
+        {
+            string t = text.Syllables, s = query.Syllables; var best = Hit.None; if (latin || s.Length < 3) return best;
+            // the text goes on with all that is left of the query; of 수호ㅂ that has to be the ㅂ
+            bool Ends(int i, int j) { if (query == letters ? i == s.Length : i != s.Length - 1) return false; int from = query.SyllableKey[i]; return string.CompareOrdinal(text.Key, text.SyllableKey[j], key, from, key.Length - from) == 0; }
             for (int at = 0; at < t.Length; at++)
             {
-                if (t[at] != syllables[0]) continue;
-                int i = 0, j = at, gaps = 0; bool fits = true;
-                while (i < syllables.Length)
+                if (t[at] != s[0]) continue;
+                int i = 0, j = at, gaps = 0;
+                while (j < t.Length && !Ends(i, j))
                 {
                     int run = 0;
-                    while (i + run < syllables.Length && j + run < t.Length && syllables[i + run] == t[j + run]) run++;
-                    if (run == 0 || run == 1 && !text.SyllableStartsWord[j]) { fits = false; break; }
+                    while (i + run < s.Length && j + run < t.Length && s[i + run] == t[j + run]) run++;
+                    if (run == 0 || run == 1 && !text.SyllableStartsWord[j]) { j = t.Length; break; }
                     i += run; j += run;
-                    if (i == syllables.Length) break;
-                    // the next piece: with two syllables if the query has as many left
-                    var piece = syllables.Substring(i, Math.Min(2, syllables.Length - i));
-                    int next = t.IndexOf(piece, j, StringComparison.Ordinal);
-                    if (next < 0 || next - j > 6) { fits = false; break; }
+                    // one syllable alone has to be the next word
+                    bool two = s.Length - i > 1; int next = j; while (next < t.Length && next - j <= (two ? 6 : 2) && !((two || text.SyllableStartsWord[next]) && Ends(i, next) || two && next + 1 < t.Length && t[next] == s[i] && t[next + 1] == s[i + 1])) next++;
+                    if (next - j > (two ? 6 : 2)) { j = t.Length; break; }
                     gaps += next - j; j = next;
                 }
-                if (!fits) continue;
-                var hit = new Hit { Cost = 3 + gaps, From = text.SyllableAt[at], To = text.SyllableAt[j - 1] + 1, Place = at == 0 ? 0 : text.SyllableStartsWord[at] ? 1 : 2 };
+                if (j >= t.Length) continue;
+                var hit = new Hit { Parts = true, Cost = 3 + gaps, From = text.SyllableAt[at], To = text.At[text.SyllableKey[j] + key.Length - query.SyllableKey[i] - 1] + 1, Place = at == 0 ? 0 : text.SyllableStartsWord[at] ? 1 : 2 };
                 if (hit.Better(best)) best = hit;
             }
             return best;
@@ -315,7 +401,6 @@ namespace SpiritIslandCardSearch
     internal sealed class Entry
     {
         public string Id;
-        public object Thing;
         public readonly List<Field> Fields = new List<Field>();
         /// <summary>The spirit of an aspect, a unique card or an innate power: its name may be part of the query, but does not find them alone.</summary>
         public Field Around;
@@ -343,18 +428,24 @@ namespace SpiritIslandCardSearch
         {
             var all = entries as ICollection<Entry> ?? entries.ToList();
             string other = Hangul.Other(words); bool both = !Hangul.In(words);
-            // 바다 also finds 가다, but only when there is no 바다
+            // 군 is no rns (Turns)
+            if (!both && other != null && other.Count(char.IsLetter) < 4 && !words.Any(Hangul.IsLetter)) other = null;
+            // what was typed. Only when nothing has that, what may have been meant
             foreach (bool strict in new[] { true, false })
             {
                 var found = Once(all, words, strict);
-                if (other != null && (both || found.Count == 0))
+                if (other != null && (both || strict && found.Count == 0))
                 {
-                    // what was not typed as such comes after what was, like a letter that differs
+                    // what was not typed as such comes after what was, like a slip
                     var best = found.ToDictionary(f => f.Entry);
                     foreach (var f in Once(all, other, strict)) { f.Order += 2; if (!best.TryGetValue(f.Entry, out var had) || f.Order < had.Order) best[f.Entry] = f; }
                     found = best.Values.ToList();
                 }
-                if (found.Count > 0) return found.OrderBy(f => f.Order).ThenBy(f => f.Field.Own ? 0 : 1).ThenBy(f => f.Place).ThenBy(f => f.Length).ThenBy(f => f.At).ToList();
+                if (found.Count == 0) continue;
+                // when a title has all of it, those with only its parts are not meant; and one slip is likelier than two
+                if (strict) { if (found.Any(f => f.Order < Body && !f.Hit.Parts)) found.RemoveAll(f => f.Hit.Parts); }
+                else { int least = found.Min(f => f.Order % Body); found.RemoveAll(f => f.Order % Body > least + 1); }
+                return found.OrderBy(f => f.Order).ThenBy(f => f.Field.Own ? 0 : 1).ThenBy(f => f.Place).ThenBy(f => f.Length).ThenBy(f => f.At).ToList();
             }
             return new List<Found>();
         }
@@ -373,7 +464,7 @@ namespace SpiritIslandCardSearch
             return found;
         }
 
-        private const int Body = 1000;
+        private const int Body = 1000;         // what Found.Order is more for a text than for a title
 
         private static Found Match(Entry entry, Needle needle)
         {
@@ -402,7 +493,7 @@ namespace SpiritIslandCardSearch
         // every word somewhere in the entry
         private static Found Words(Entry entry, Needle[] words)
         {
-            Found shown = null; int cost = 2; bool body = false, own = false;
+            Found shown = null; int cost = 2; bool body = false, own = false, parts = false;
             foreach (var word in words)
             {
                 var one = Match(entry, word);
@@ -413,12 +504,12 @@ namespace SpiritIslandCardSearch
                     if (around != null) { cost += around.Hit.Cost; continue; }
                 }
                 if (one == null) return null;
-                own = true; cost += one.Hit.Cost;
+                own = true; cost += one.Hit.Cost; parts |= one.Hit.Parts;
                 if (one.Order >= Body) body = true;
                 if (shown == null || one.Order > shown.Order) shown = one;
             }
             if (!own) return null;
-            shown.Order = cost + (body ? Body : 0);
+            shown.Order = cost + (body ? Body : 0); shown.Hit.Parts = parts;
             return shown;
         }
     }

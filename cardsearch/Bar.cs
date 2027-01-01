@@ -1,5 +1,5 @@
 // What one types in: the field, the number of results, the list of conditions and their values under it, and beside it the question mark
-// and, among the power cards, the two boxes.
+// and, among the power cards, the two boxes. In the library it is at the top of a tab, in a game over the window of a deck.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,11 +15,12 @@ namespace SpiritIslandCardSearch
     {
         /// <summary>What the bar takes from the top of a tab: with that one line of the list covers no tile. The vines of the title hang into it.</summary>
         public const float Height = 84;
-        private const float Width = 600, Top = 23, Size = 36, Beside = 7, Under = 2, Line = 26, Chip = 22, Gap = 4, Edge = 4;
+        private const float Width = 600, Top = 23, Over = 10, Size = 36, Beside = 7, Under = 2, Line = 26, Chip = 22, Gap = 4, Edge = 4;
 
         private readonly RectTransform place, list, under; private readonly bool korean; private readonly Condition[] conditions; private readonly Action search;
-        private readonly TMP_FontAsset font, small; private readonly TMP_InputField field; private readonly TextMeshProUGUI count, note; private readonly GameObject clear; private readonly Help help;
-        private float boxes, room;                                   // how wide the boxes are, and the tab
+        private readonly TMP_FontAsset font, small; private readonly TMP_InputField field; private readonly TextMeshProUGUI count, note; private readonly Image sheet; private readonly GameObject clear; private readonly Help help;
+        private readonly bool deck; private float width = Width;
+        private float boxes, room;                                   // how wide the boxes are, and the tab or the window
 
         private readonly List<Spot> choices = new List<Spot>();
         private List<Query.Proposal> proposals = new List<Query.Proposal>(); private Query.Proposal tab; private string listed; private int listedAt = -1; private List<Entry> known;
@@ -32,16 +33,21 @@ namespace SpiritIslandCardSearch
         public int Count = -1;
         /// <summary>Why nothing is found, if there is more to say than that.</summary>
         public string Says;
+        /// <summary>Of a deck: what is somewhere else, and how to get there.</summary>
+        public string Elsewhere; public Action Goes;
         /// <summary>What is in the tab, once that is known: another list whenever that changes.</summary>
         public List<Entry> Things;
         /// <summary>Somebody has been in the field.</summary>
         public bool Used { get; private set; }
         public bool KeepsEscape => field != null && field.isActiveAndEnabled && (escape || field.isFocused || help.Open);
+        /// <summary>The field has the keyboard.</summary>
+        public bool Typing => field.isFocused;
 
-        public Bar(RectTransform place, CardBrowserViewController screen, bool korean, Condition[] conditions, Action search)
+        /// <summary>place: a new one in the tab or the window. screen: where the fonts are.</summary>
+        public Bar(RectTransform place, Component screen, bool korean, Condition[] conditions, Action search)
         {
-            this.place = place; this.korean = korean; this.conditions = conditions; this.search = search; font = Ui.Font(screen, "ReemKufi-Regular SDF"); small = Ui.Font(screen, "FLINLMRG SDF");
-            place.anchorMin = place.anchorMax = place.pivot = new Vector2(.5f, 1); place.sizeDelta = new Vector2(Width, Size);
+            this.place = place; this.korean = korean; this.conditions = conditions; this.search = search; deck = conditions == Condition.OfDecks; font = Ui.Font(screen, "ReemKufi-Regular SDF"); small = Ui.Font(screen, "FLINLMRG SDF");
+            place.anchorMin = place.anchorMax = place.pivot = new Vector2(.5f, 1); place.sizeDelta = new Vector2(width, Size); Stay();
 
             var edge = Ui.New("Edge", place); Ui.Fill(edge, -1.5f, -1.5f); Ui.Paint(edge, Ui.Gold);
             var box = Ui.New("Field", place); Ui.Fill(box); var paper = Ui.Paint(box, Ui.Dark);
@@ -64,19 +70,21 @@ namespace SpiritIslandCardSearch
             var times = Ui.Text(Ui.New("Cross", cross), font, 24, Ui.Light, TextAlignmentOptions.Center); Ui.Fill((RectTransform)times.transform); times.text = "×"; clear.SetActive(false);
 
             under = Ui.New("Note", place); under.anchorMin = under.anchorMax = new Vector2(.5f, 0); under.pivot = new Vector2(.5f, 1); under.sizeDelta = new Vector2(420, 40);
-            Ui.Paint(under, new Color(.13f, .09f, .06f, .84f)).raycastTarget = false; note = Ui.Text(Ui.New("Text", under), small, 17, Ui.Light, TextAlignmentOptions.Center); Ui.Fill((RectTransform)note.transform, 8, 2); under.gameObject.SetActive(false);
+            sheet = Ui.Paint(under, new Color(.13f, .09f, .06f, .84f)); var light = Ui.New("Shine", under); Ui.Fill(light); var lit = Ui.Paint(light, new Color(1, 1, 1, 0)); lit.raycastTarget = false; Ui.Press(under, lit, () => Goes?.Invoke()); note = Ui.Text(Ui.New("Text", under), small, 17, Ui.Light, TextAlignmentOptions.Center); Ui.Fill((RectTransform)note.transform, 8, 2); under.gameObject.SetActive(false);
 
             // between the choices nothing is chosen, but the list stays
             list = Ui.New("List", place); list.anchorMin = new Vector2(0, 0); list.anchorMax = new Vector2(1, 0); list.pivot = new Vector2(.5f, 1); list.anchoredPosition = new Vector2(0, -Under); Ui.Paint(list, new Color(.13f, .09f, .06f, .97f)); Ui.Press(list, null, () => Put(typed, caret)); list.gameObject.SetActive(false);
 
             var mark = Ui.New("Question Mark", place); mark.anchorMin = mark.anchorMax = new Vector2(1, .5f); mark.pivot = new Vector2(0, .5f); mark.anchoredPosition = new Vector2(Beside, 0); mark.sizeDelta = new Vector2(Size, Size);
             var rim = Ui.New("Edge", mark); Ui.Fill(rim, -1.5f, -1.5f); Ui.Paint(rim, Ui.Gold); var plate = Ui.New("Plate", mark); Ui.Fill(plate); Ui.Paint(plate, Ui.Dark);
-            var over = Ui.New("Shine", mark); Ui.Fill(over); help = new Help(place, font, small, korean, conditions); Ui.Press(mark, Ui.Paint(over, new Color(1, 1, 1, 0)), help.Toggle);
+            var over = Ui.New("Shine", mark); Ui.Fill(over); help = new Help(place, Middle, font, small, korean, conditions); Ui.Press(mark, Ui.Paint(over, new Color(1, 1, 1, 0)), help.Toggle);
             var sign = Ui.Text(Ui.New("Sign", mark), font, 23, Ui.Bright, TextAlignmentOptions.Center); Ui.Fill((RectTransform)sign.transform); sign.text = "?";
         }
 
         private string Hint()
         {
+            // those for a deck are in every game, also without expansions
+            if (deck) return korean ? "검색 (예: 미지유혹, ㅁㅈㅇㅇㅎ, 원소:불 다한)" : "Search (try: splendor, element:fire dahan)";
             if (conditions == Condition.OfPowers) return korean ? "검색 (예: 황금유혹, ㅎㄱㅇㅇㅎ, 원소:불 다한)" : "Search (try: razor sharp, element:fire dahan)";
             if (conditions == Condition.OfOthers) return korean ? "검색 (예: 다한습격, ㄷㅎㅇㅅㄱ, 종류:공포 도시)" : "Search (try: dahan raid, type:fear city)";
             return korean ? "검색 (예: 번개, ㅂㄱㅇ, 복잡도:낮음 방어)" : "Search (try: lightning, complexity:low defend)";
@@ -121,23 +129,44 @@ namespace SpiritIslandCardSearch
             if (list.gameObject.activeSelf != open) list.gameObject.SetActive(open);
 
             if (clear.activeSelf != (typed != "")) clear.SetActive(typed != "");
-            Ui.Say(count, Count < 0 || Says != null ? "" : korean ? Count + "개" : Count.ToString());
-            string says = Says ?? (Count == 0 ? korean ? "검색 결과가 없습니다." : "Nothing found." : "");
+            // of a deck also how many there are in all: that tells how likely it is to draw one
+            Ui.Say(count, Count < 0 || Says != null ? "" : deck ? Count + "/" + (Things?.Count ?? 0) + (korean ? "장" : "") : korean ? Count + "개" : Count.ToString());
+            string says = Says ?? Elsewhere ?? (Count == 0 ? korean ? "검색 결과가 없습니다." : "Nothing found." : "");
             Ui.Say(note, says); if (under.gameObject.activeSelf != (says != "")) { under.gameObject.SetActive(says != ""); }
-            if (says != "") { under.anchoredPosition = new Vector2(0, open ? -Under - list.sizeDelta.y - 8 : -24); under.sizeDelta = new Vector2(Mathf.Clamp(note.GetPreferredValues(says).x + 40, 300, Width), 40); }
+            if (says == "") sheet.raycastTarget = false;
+            else
+            {
+                // where the first tiles were, or under the list
+                note.fontSize = Elsewhere == null ? 17 : 15; sheet.raycastTarget = Elsewhere != null; var size = note.GetPreferredValues(says);
+                under.anchoredPosition = new Vector2(Middle, -Mathf.Max(deck ? 110 : 24, open ? Under + list.sizeDelta.y + 8 : 0)); under.sizeDelta = new Vector2(Mathf.Clamp(size.x + 40, 300, Width), Elsewhere == null ? 40 : size.y + 14);
+            }
 
             if (key && open && tab != null) Take(tab);
         }
 
-        /// <summary>The bar is in the middle, or as far to the left as what is beside it needs.</summary>
+        /// <summary>From the middle of the bar to the middle of the tab or the window.</summary>
+        private float Middle => deck ? (Beside + Size) / 2 : 0;
+
+        /// <summary>The bar is in the middle, or as far to the left as what is beside it needs. Over a window it is as wide as that, together with the question mark.</summary>
         private void Stay()
         {
             float wide = ((RectTransform)place.parent).rect.width; if (wide == room) return; room = wide;
+            if (deck) { width = wide - Beside - Size; place.sizeDelta = new Vector2(width, Size); place.anchoredPosition = new Vector2(-Middle, Over + Size); return; }
             place.anchoredPosition = new Vector2(-Mathf.Max(0, Width / 2 + Beside + Size + boxes + 32 - wide / 2), -Top);
         }
 
         /// <summary>Another tab was opened.</summary>
         public void Left() => left = true;
+
+        /// <summary>As new, for another deck.</summary>
+        public void Reset()
+        {
+            field.DeactivateInputField(); field.text = typed = asked = ""; caret = put = back = 0; focused = -9; escape = left = false; Count = -1; Says = Elsewhere = null; Goes = null; Things = known = null; listed = null;
+            help.Close(); list.gameObject.SetActive(false); under.gameObject.SetActive(false); clear.SetActive(false); Ui.Say(count, "");
+        }
+
+        /// <summary>Searches for this at once, as if it had been typed. The keyboard stays where it is.</summary>
+        public void Ask(string text) { field.text = typed = asked = text; field.stringPosition = text.Length; search(); }
 
         // ---- the list
 
@@ -146,7 +175,7 @@ namespace SpiritIslandCardSearch
             listed = typed; listedAt = caret; known = Things; proposals = Query.Proposals(typed, caret, conditions, korean, Things, out tab);
             while (choices.Count < proposals.Count) choices.Add(NewChoice());
             // with examples each stands in one of two columns; otherwise one after the other, each row in a new line
-            bool wide = proposals.Any(p => !string.IsNullOrEmpty(p.Hint)); float x = Edge, y = Edge, column = (Width - 2 * Edge) / 2;
+            bool wide = proposals.Any(p => !string.IsNullOrEmpty(p.Hint)); float x = Edge, y = Edge, column = (width - 2 * Edge) / 2;
             for (int i = 0; i < choices.Count; i++)
             {
                 bool there = i < proposals.Count; var choice = choices[i]; choice.gameObject.SetActive(there); if (!there) continue;
@@ -162,7 +191,7 @@ namespace SpiritIslandCardSearch
                 }
                 Ui.Say(choice.Label, name);
                 float w = Mathf.Ceil(choice.Label.GetPreferredValues(name).x) + 18;
-                if (i > 0 && (p.Row != proposals[i - 1].Row || x + w > Width - Edge)) { x = Edge; y += Line; }
+                if (i > 0 && (p.Row != proposals[i - 1].Row || x + w > width - Edge)) { x = Edge; y += Line; }
                 Ui.At((RectTransform)choice.transform, x, y, w, Chip); x += w + Gap;
             }
             list.sizeDelta = new Vector2(0, y + Chip + Edge);

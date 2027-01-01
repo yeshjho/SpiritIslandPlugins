@@ -86,19 +86,22 @@ namespace SpiritIslandCardSearch
 
         // ---- entries
 
-        /// <summary>spirit, aspect: whose unique card it is.</summary>
-        public Entry Card(CardController card, string spirit = null, string aspect = null)
+        /// <summary>A power card, which need not be in the game. spirit, aspect: whose unique card it is.</summary>
+        public Entry Power(string id, string spirit = null, string aspect = null)
         {
-            var entry = new Entry { Id = card.Identifier, Thing = card }; var bodies = new List<Field>();
+            var d = DefinitionCache.FindDefinitionByIdentifier<PowerCardDefinition>(id); var entry = new Entry { Id = id }; var bodies = new List<Field>();
+            Value(entry, "expansion", d.Expansion ?? "CoreGame"); Body(bodies, Title(entry, d.Title, own: true), Texts(d.PowerDefinition).ToArray());
+            Power(entry, d.PowerDefinition, d.ElementTypes); entry.Numbers["cost"] = d.EnergyCost;
+            if (spirit != null) Owner(entry, spirit, aspect);
+            entry.Fields.AddRange(bodies); return entry;
+        }
+
+        public Entry Card(CardController card)
+        {
+            if (card is PowerCardController) return Power(card.Identifier);
+            var entry = new Entry { Id = card.Identifier }; var bodies = new List<Field>();
             Value(entry, "expansion", card.Expansion ?? "CoreGame");
-            if (card is PowerCardController)
-            {
-                var d = DefinitionCache.FindDefinitionByIdentifier<PowerCardDefinition>(card.Identifier);
-                Body(bodies, Title(entry, d.Title, own: true), Texts(d.PowerDefinition).ToArray());
-                Power(entry, d.PowerDefinition, d.ElementTypes); entry.Numbers["cost"] = d.EnergyCost;
-                if (spirit != null) Owner(entry, spirit, aspect);
-            }
-            else if (card is FearCardController)
+            if (card is FearCardController)
             {
                 var d = DefinitionCache.FindDefinitionByIdentifier<FearCardDefinition>(card.Identifier);
                 Value(entry, "type", "Fear"); Body(bodies, Title(entry, d.Title, own: true), d.Body);
@@ -270,11 +273,14 @@ namespace SpiritIslandCardSearch
 
         // ---- the line under a result: where it was found
 
+        /// <summary>It is the name on the tile, or there were only conditions.</summary>
+        public static bool Obvious(Found found) => found.Field == null || found.Field == found.Entry.Fields[0] && !found.Korean == (found.Field.Korean == null);
+
         /// <summary>First whose it is, or the title of the part it is in, unless that is the name on the tile. Then the words around it. Mark: the color of what was found.</summary>
         public static string Caption(Found found, string mark, int room)
         {
             var first = found.Entry.Owner == null ? "" : "<color=#B9A98C>" + found.Entry.Owner + "</color>";
-            if (found.Field == null || found.Field == found.Entry.Fields[0] && !found.Korean == (found.Field.Korean == null)) return first;
+            if (Obvious(found)) return first;
             if (first != "") first += "\n";
             if (found.Field.Title) return first + (found.Field.Label == null ? "" : found.Field.Label + ": ") + Marked(found.Text.Shown, found.Hit, mark, 0, found.Text.Shown.Length);
             var head = found.Field.Head;
@@ -285,6 +291,18 @@ namespace SpiritIslandCardSearch
             if (from > 0) { int space = text.IndexOf(' ', from); if (space >= 0 && space < found.Hit.From) from = space + 1; }
             int to = Math.Min(text.Length, Math.Max(from + room, found.Hit.To));
             return first + (from > 0 ? "…" : "") + Marked(text, found.Hit, mark, from, to) + (to < text.Length ? "…" : "");
+        }
+
+        /// <summary>In one line, of a card: the words before it in its sentence, then those behind it, as many as there is room for.</summary>
+        public static string Line(Found found, string mark, Func<string, bool> fits)
+        {
+            if (Obvious(found)) return "";
+            var text = found.Text.Shown; int from = found.Hit.From, to = found.Hit.To;
+            string Say(int a, int b) => (a > 0 ? "…" : "") + Marked(text, found.Hit, mark, a, b) + (b < text.Length ? "…" : "");
+            var all = Say(0, text.Length); if (fits(all)) return all;
+            for (int i = from - 1; i >= 0 && text[i] != '.'; i--) if (i == 0 || text[i - 1] == ' ') { if (!fits(Say(i, to))) break; from = i; }
+            for (int i = to + 1; i <= text.Length; i++) if (i == text.Length || text[i] == ' ') { if (!fits(Say(from, i))) break; to = i; }
+            return Say(from, to);
         }
 
         private static string Marked(string text, Hit hit, string mark, int from, int to) =>

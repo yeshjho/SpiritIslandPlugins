@@ -28,7 +28,7 @@ namespace SpiritIslandCardSearch
         }
 
         private CardBrowserViewController screen; private Index index; private Condition[] conditions;
-        private ScrollRect scroll; private GridLayoutGroup layout; private TMP_FontAsset font;
+        private ScrollRect scroll; private GridLayoutGroup layout;
         public RectTransform Grid { get; private set; }
         public Bar Bar { get; private set; }
 
@@ -49,7 +49,7 @@ namespace SpiritIslandCardSearch
             var scroll = grid.GetComponentInParent<ScrollRect>(true); var panel = (RectTransform)scroll.transform.parent;
             var place = Ui.New("Card Search", panel);
             var shelf = place.gameObject.AddComponent<Shelf>();
-            shelf.screen = screen; shelf.index = index; shelf.conditions = conditions; shelf.Grid = grid; shelf.scroll = scroll; shelf.layout = grid.GetComponent<GridLayoutGroup>(); shelf.font = Ui.Font(screen, "FLINLMRG SDF");
+            shelf.screen = screen; shelf.index = index; shelf.conditions = conditions; shelf.Grid = grid; shelf.scroll = scroll; shelf.layout = grid.GetComponent<GridLayoutGroup>(); shelf.lines = new Lines(grid, scroll, Ui.Font(screen, "FLINLMRG SDF"), false);
             shelf.gap = shelf.layout.spacing.y; shelf.foot = shelf.layout.padding.bottom;
             shelf.Bar = new Bar(place, screen, index.HasKorean, conditions, shelf.Search);
             if (conditions == Condition.OfPowers)
@@ -135,7 +135,7 @@ namespace SpiritIslandCardSearch
             var spirit = Spirit(id, aspect); var d = aspect == null ? null : Index.AspectOf(spirit.Spirit.SpiritDefinition, aspect);
             // of an aspect only what the spirit does not have
             foreach (var card in spirit.Hand.CardControllers.Where(c => aspect == null || d?.AdditionalUniquePowerCardIdentifiers?.Contains(c.Identifier) == true))
-                powers.Add(new Tile { Kind = Kind.Unique, Name = card.Identifier, Title = index.Shown(card.Title), Card = card, Expansion = card.Expansion, Read = () => index.Card(card, id, aspect), Make = () => MakeUnique(card) });
+                powers.Add(new Tile { Kind = Kind.Unique, Name = card.Identifier, Title = index.Shown(card.Title), Card = card, Expansion = card.Expansion, Read = () => index.Power(card.Identifier, id, aspect), Make = () => MakeUnique(card) });
             foreach (var parts in spirit.InnatePowerControllers.Where(p => aspect == null || d?.InnatePowerDefinitions?.Any(x => x.Identifier == p.Identifier) == true).GroupBy(p => p.SharedIdentifier ?? p.Identifier).Select(g => g.ToList()))
                 powers.Add(new Tile { Kind = Kind.Innate, Name = id + "_" + parts[0].Identifier, Title = index.Shown(parts[0].Title), Expansion = aspect == null ? spirit.Spirit.SpiritDefinition.Expansion : d.Expansion,
                     Read = () => index.Innate(parts.Select(p => p.Power.PowerDefinition).ToArray(), id, aspect), Make = () => MakeInnate(spirit, parts) });
@@ -189,7 +189,7 @@ namespace SpiritIslandCardSearch
         private void List()
         {
             foreach (var a in aspects.Values.SelectMany(a => a)) if (a.Entry != null) a.Entry.OnlyWithWords = !Plugin.Aspects.Value;
-            Bar.Things = tiles.Where(t => t.Entry != null && Belongs(t) && !Library.Hides(screen, t.Expansion)).Select(t => t.Entry).ToList();
+            var all = tiles.Where(t => t.Entry != null && Belongs(t)).ToList(); Bar.Things = new Stock(all.Where(t => !Library.Hides(screen, t.Expansion)).Select(t => t.Entry), all.Select(t => t.Entry));
         }
 
         /// <summary>A box was ticked, or not any more.</summary>
@@ -212,7 +212,7 @@ namespace SpiritIslandCardSearch
                 Arrange(true);
             }
             // and those of the aspects once somebody is about to search
-            else if (ready && Bar.Used && found == null) { var tile = tiles.FirstOrDefault(t => t.Kind == Kind.Aspect && t.Place == null && !t.Broken); if (tile != null) { Make(tile); On(tile.Place, false); } }
+            else if (ready && Bar.Used && found == null) { var tile = tiles.FirstOrDefault(t => t.Kind == Kind.Aspect && t.Place == null && !t.Broken); if (tile != null) { Make(tile); Ui.On(tile.Place, false); } }
         }
 
         private static void Make(Tile tile)
@@ -234,7 +234,7 @@ namespace SpiritIslandCardSearch
                     if (!searched) scrolled = Grid.anchoredPosition.y;
                     found = query.Run(Bar.Things);
                     if (found.Count == 0 && conditions == Condition.OfPowers && !(Plugin.Uniques.Value && Plugin.Innates.Value) && query.AsksForPowersOfSpirits) says = index.HasKorean ? "고유 능력 카드나 내재 능력은 오른쪽 체크박스를 켜야 나옵니다." : "Tick the boxes on the right for unique cards and innate powers.";
-                    else if (query.Unknown.Count > 0) says = (index.HasKorean ? "모르는 조건입니다: " : "Unknown condition: ") + query.Unknown[0];
+                    else says = query.Wrong(index.HasKorean);
                 }
                 Bar.Says = says; Arrange();
                 if (found != null) To(0); else if (searched) To(scrolled);
@@ -255,7 +255,7 @@ namespace SpiritIslandCardSearch
             var seen = new HashSet<Transform>(shown.Where(s => s.Key.Place != null).Select(s => (Transform)s.Key.Place)); int at = 0;
             IEnumerable<Transform> With(Transform t) => aspects.TryGetValue(t, out var a) ? new[] { t }.Concat(a.Select(x => (Transform)x.Place).Where(x => x != null && seen.Contains(x))) : new[] { t };
             foreach (var t in searching ? shown.Select(s => (Transform)s.Key.Place) : own.SelectMany(With).Concat(shown.Where(s => s.Key.Make != null && s.Key.Kind != Kind.Aspect).Select(s => (Transform)s.Key.Place))) if (t != null) { if (t.GetSiblingIndex() != at) { t.SetSiblingIndex(at); moved = true; } at++; }
-            foreach (var t in tiles) if (t.Place != null) moved |= On(t.Place, seen.Contains(t.Place));
+            foreach (var t in tiles) if (t.Place != null) moved |= Ui.On(t.Place, seen.Contains(t.Place));
             missing.AddRange(shown.Where(s => s.Key.Place == null).Select(s => s.Key));
 
             cards = searching || Powers ? shown.Select(s => s.Key.Card).Where(c => c != null).ToList() : new List<CardController>();
@@ -265,47 +265,31 @@ namespace SpiritIslandCardSearch
             Lay(!lined ? 0 : (body ? 44 : 6) + (owned ? 12 : 0) + (shown.Any(s => s.Key.Kind == Kind.Innate) ? Lowest : 0), moved);
         }
 
-        private static bool On(RectTransform tile, bool on) { if (tile == null || tile.gameObject.activeSelf == on) return false; tile.gameObject.SetActive(on); return true; }
+        private void To(float y) { scroll.StopMovement(); Grid.anchoredPosition = new Vector2(Grid.anchoredPosition.x, y); lines.Again(); }
 
-        private void To(float y) { scroll.StopMovement(); Grid.anchoredPosition = new Vector2(Grid.anchoredPosition.x, y); laid = -1; }
-
-        // ---- the lines under the tiles: where it was found, and whose it is. They are not parts of the tiles, because some tiles cut off what
-        // ---- is outside of them, and there are only as many as can be seen at once
+        // ---- the lines under the tiles
 
         private const int Lowest = 11;                               // the title of an innate power hangs out of its tile, most of all one of three lines
-        private float gap; private int foot, line = 0;               // line: how high they are at most; 0: there are none
-        private RectTransform lines; private readonly List<Line> pool = new List<Line>(); private float laid = -1;
-        private sealed class Line { public RectTransform Place; public TextMeshProUGUI Label; public float High; }
+        private float gap; private int foot; private Lines lines;
 
         private void Lay(int high, bool moved)
         {
-            laid = -1; if (high > 0 && lines == null) { lines = Ui.New("Card Search Lines", Grid); lines.gameObject.AddComponent<LayoutElement>().ignoreLayout = true; Ui.Fill(lines); }
-            if (lines != null) { lines.SetAsLastSibling(); lines.gameObject.SetActive(high > 0); }
-            if (high == line && !moved) return;
+            moved |= high != lines.High; lines.Begin(high); if (!moved) return;
             // between the rows of the power cards the game has left just enough room for the cost, which stands out above a card
-            line = high; layout.spacing = new Vector2(layout.spacing.x, high == 0 ? gap : conditions == Condition.OfPowers ? gap + high : Mathf.Max(gap, high + 4)); layout.padding = new RectOffset(layout.padding.left, layout.padding.right, layout.padding.top, foot + high);
+            layout.spacing = new Vector2(layout.spacing.x, high == 0 ? gap : conditions == Condition.OfPowers ? gap + high : Mathf.Max(gap, high + 4)); layout.padding = new RectOffset(layout.padding.left, layout.padding.right, layout.padding.top, foot + high);
             LayoutRebuilder.ForceRebuildLayoutImmediate(Grid);
         }
 
         private void LateUpdate()
         {
-            if (line == 0 || lines == null) return;
-            float top = Grid.anchoredPosition.y, height = scroll.viewport.rect.height, now = top * 7919 + height + Grid.rect.width * 31;
-            if (now == laid) return; laid = now;
-            int used = 0;
+            if (!lines.Moved()) return;
             foreach (var s in shown)
             {
-                var tile = s.Key.Place; if (tile == null || s.Value == "") continue;
-                var size = tile.rect.size; float bottom = tile.anchoredPosition.y - tile.pivot.y * size.y;       // from the top of the grid down
-                if (-bottom + line < top || -bottom > top + height) continue;
-                if (used == pool.Count) pool.Add(NewLine());
+                var tile = s.Key.Place; if (tile == null || s.Value == "" || !lines.Sees(tile)) continue;
                 if (s.Key.Kind == Kind.Innate && s.Key.Low == 0) s.Key.Low = Hangs(tile);
-                var l = pool[used++]; float low = s.Key.Low, wide = size.x + layout.spacing.x - 4;
-                if (l.Label.text != s.Value) { l.Label.text = s.Value; l.High = l.Label.GetPreferredValues(s.Value, wide - 8, 0).y + 5; }
-                l.Place.anchoredPosition = new Vector2(tile.anchoredPosition.x + (.5f - tile.pivot.x) * size.x, bottom - 1 - low);
-                l.Place.sizeDelta = new Vector2(wide, Mathf.Min(l.High, line - low)); l.Place.gameObject.SetActive(true);
+                lines.Put(tile, s.Value, s.Key.Low);
             }
-            for (; used < pool.Count; used++) pool[used].Place.gameObject.SetActive(false);
+            lines.End();
         }
 
         private static float Hangs(RectTransform tile)
@@ -313,15 +297,6 @@ namespace SpiritIslandCardSearch
             var title = tile.GetComponent<PowerView>().TitleLabel; var r = title.rectTransform; float high = title.GetPreferredValues(title.text, r.rect.width, 0).y;
             if (title.enableAutoSizing && high > r.rect.height) high *= title.fontSizeMin / title.fontSizeMax;       // it gets as small as it can, and then hangs out
             return Mathf.Clamp(high / 2 + 1.5f - (tile.InverseTransformPoint(r.TransformPoint(r.rect.center)).y - tile.rect.yMin), 6, Lowest);
-        }
-
-        private Line NewLine()
-        {
-            var place = Ui.New("Line", lines); place.anchorMin = place.anchorMax = new Vector2(0, 1); place.pivot = new Vector2(.5f, 1);
-            Ui.Paint(place, new Color(.13f, .09f, .06f, .84f)).raycastTarget = false;
-            var label = Ui.Text(Ui.New("Text", place), font, 10, new Color(.96f, .93f, .84f), TextAlignmentOptions.Center); Ui.Fill((RectTransform)label.transform, 4, 2);
-            label.enableWordWrapping = true; label.overflowMode = TextOverflowModes.Ellipsis;
-            return new Line { Place = place, Label = label };
         }
     }
 }

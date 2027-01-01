@@ -61,7 +61,7 @@ namespace SpiritIslandCardSearch
             return best == Misses ? new Value[0] : Values.Where((v, i) => fits[i] == best).ToArray();
         }
 
-        // ---- the conditions of the three tabs
+        // ---- the conditions of the three tabs, and of a deck in a game
 
         private static Value[] Rows(params Value[][] rows) { for (int i = 0; i < rows.Length; i++) foreach (var v in rows[i]) v.Row = i; return rows.SelectMany(r => r).ToArray(); }
 
@@ -94,7 +94,15 @@ namespace SpiritIslandCardSearch
             new Value("Low", "낮음", "low"), new Value("Moderate", "보통", "moderate"), new Value("High", "높음", "high"), new Value("VeryHigh", "매우 높음", "very high") } };
         private static readonly Condition Who = new Condition { Id = "type", Korean = "종류", English = "type", Values = new[] { new Value("Spirit", "정령", "spirit"), new Value("Aspect", "양상", "aspect") } };
 
-        public static readonly Condition[] OfPowers = { Element, Speed, Cost, Deck, Range, Target, Expansion, Spirit }, OfOthers = { Kind, Expansion }, OfSpirits = { Complexity, Who, Expansion };
+        public static readonly Condition[] OfPowers = { Element, Speed, Cost, Deck, Range, Target, Expansion, Spirit }, OfDecks = (Condition[])OfPowers.Clone(), OfOthers = { Kind, Expansion }, OfSpirits = { Complexity, Who, Expansion };
+    }
+
+    /// <summary>What is in a tab or a pile. Known: and what is not there just now, because its expansion is hidden or it is in another pile.
+    /// What one of those has was typed right, and nothing that is only like it is found instead.</summary>
+    internal sealed class Stock : List<Entry>
+    {
+        public readonly List<Entry> Known;
+        public Stock(IEnumerable<Entry> here, IEnumerable<Entry> known) : base(here) { var own = new HashSet<Entry>(this); Known = this.Concat(known.Where(e => !own.Contains(e))).ToList(); }
     }
 
     internal sealed class Query
@@ -107,6 +115,8 @@ namespace SpiritIslandCardSearch
         /// <summary>For unique cards or innate powers, which are not always in the tab.</summary>
         public bool AsksForPowersOfSpirits { get; private set; }
         public bool Empty => Words.Length == 0 && asked.Count == 0 && Unknown.Count == 0;
+        /// <summary>Why it finds nothing, if it was not understood.</summary>
+        public string Wrong(bool korean) => Unknown.Count == 0 ? null : (korean ? "모르는 조건입니다: " : "Unknown condition: ") + Unknown[0];
 
         private struct Piece { public int From, To; public string Text; }
         private const int MostWords = 7;                                 // of a name (Breath of Darkness Down Your Spine)
@@ -203,10 +213,37 @@ namespace SpiritIslandCardSearch
 
         public List<Found> Run(List<Entry> entries)
         {
-            if (Unknown.Count > 0) return new List<Found>();
-            var fitting = entries.Where(Fits).ToList();
-            if (Words.Length == 0) return fitting.Where(e => !e.OnlyWithWords || Everything).Select(e => new Found { Entry = e }).ToList();
-            var found = Search.Run(fitting, Words); Remember(text, entries, found.Select(f => f.Entry).ToList()); return found;
+            missed = new List<Found>(); if (Unknown.Count > 0) return new List<Found>();
+            if (Words.Length == 0) return entries.Where(e => Fits(e) && (!e.OnlyWithWords || Everything)).Select(e => new Found { Entry = e }).ToList();
+            // 황그 is right, also when the card with the gold is not here: then nothing else is meant
+            var own = new HashSet<Entry>(entries); var all = Search.Run((entries as Stock)?.Known ?? entries, Words).Where(f => Fits(f.Entry)).ToList();
+            missed = all.Where(f => !own.Contains(f.Entry)).ToList(); var found = all.Where(f => own.Contains(f.Entry)).ToList();
+            Remember(text, entries, found.Select(f => f.Entry).ToList()); return found;
+        }
+
+        // ---- what is somewhere else
+
+        private List<Found> missed;                                      // what Run has found among the known, but not there
+
+        /// <summary>Of a deck, when nothing was found in it: in which of these other piles there is a card with such a title, the first ones rather than the others, or -1; and what was found there.</summary>
+        public int Elsewhere(IEnumerable<IEnumerable<Entry>> piles, out List<Found> there)
+        {
+            int where = -1, i = -1; there = null;
+            foreach (var pile in piles)
+            {
+                i++; var its = new HashSet<Entry>(pile); var titles = missed.Where(f => f.Field.Title && its.Contains(f.Entry)).ToList(); if (titles.Count == 0) continue;
+                int best = titles[0].Order; titles.RemoveAll(f => f.Order > Math.Max(best, 1));
+                if (there == null || best < there[0].Order) { there = titles; where = i; }
+            }
+            return where;
+        }
+
+        /// <summary>In words. pile: its title.</summary>
+        public static string Elsewhere(bool korean, string title, int cards, string pile, string mark)
+        {
+            string name = "'<color=" + mark + ">" + title + "</color>'"; char last = title.LastOrDefault(char.IsLetterOrDigit);
+            if (korean) return name + (cards > 1 ? " 외 " + (cards - 1) + "장을" : Hangul.HasFinal(last) ? "을" : Hangul.IsSyllable(last) ? "를" : "을(를)") + " 찾고 계신가요?\n" + pile + "에 있습니다. 누르면 열립니다.";
+            return "Looking for " + name + (cards > 2 ? " or " + (cards - 1) + " others" : cards > 1 ? " or another one" : "") + "?\n" + (cards > 1 ? "They are" : "It is") + " in the " + pile + ". Press to open it.";
         }
 
         // ---- the list under the bar
@@ -272,6 +309,8 @@ namespace SpiritIslandCardSearch
             var with = new Query(others, conditions); var all = behind ? new Query(text, conditions) : with;
             foreach (var c in conditions)
             {
+                // all cards of a deck are of one type, and no spirit's; those of a small pile may be all alike in more than that
+                if (conditions == Condition.OfDecks && Offers(c, "", true, entries, new HashSet<string>()).Count == 0) continue;
                 string called = null; bool begun = typed != "" ? Condition.Fit(c.Names, typed, out called) < Condition.Misses : not; bool inKorean = called == null ? korean : Hangul.In(called);
                 var rest = begun ? with : all; var left = rest.Left(entries, false, c);
                 var name = c.Name(inKorean) + ":"; var p = new Proposal { Shown = name, Row = row, Begun = begun };
