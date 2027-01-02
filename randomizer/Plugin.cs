@@ -19,7 +19,7 @@ namespace SpiritIslandRandomizer
     [BepInPlugin(Id, "Spirit Island Randomizer", Version)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Id = "yeshjho.spiritisland.randomizer", Version = "1.0.0";
+        public const string Id = "yeshjho.spiritisland.randomizer", Version = "1.0.1";
 
         internal static ManualLogSource Log; private static int errors;
         /// <summary>What has been set last, and what has been given a name.</summary>

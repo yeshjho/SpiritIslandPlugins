@@ -27,6 +27,7 @@ namespace SpiritIslandRandomizer
         public readonly double[] Each = new double[Top + 1];
         /// <summary>How likely one is that is wanted, without having looked for it.</summary>
         public double Fits;
+        private double could;                                                                       // and everything that may have one, as long as nobody knows about the tokens
         /// <summary>Why nothing can be drawn. Null if it can.</summary>
         public string Missing;
         public bool Works => Missing == null;
@@ -36,7 +37,8 @@ namespace SpiritIslandRandomizer
         {
             this.c = c; this.s = s; this.locks = locks = s.Wave ? locks.Wave() : locks; this.any = any || s.Wave || !c.Is("fit"); now = s.Now; seated = locks.Spirits && now.Seats.Count > 0; mapped = s.Wave || locks.Map && now.Boards.Count > 0 && now.Seats.Count > 0; Know(); Adversaries(); if (Works) Ways(); if (!Works) return;
             if (ways.Any(w => w.Thematic) && !s.Tokens) foreach (int n in ways.Select(w => w.Spirits).Distinct()) tokens[n] = Need(n);
-            All((way, same, with, chance) => { int d = Of(way, same, with); Each[d] += chance; if (Wanted(d)) Fits += chance; return false; });
+            void Put(int d, double chance) { if (chance <= 0) return; Each[d] += chance; if (Wanted(d)) Fits += chance; }
+            All((way, same, chance) => { double with = Tokens(way, same); Put(Of(way, same, true), chance * with); Put(Of(way, same, false), chance * (1 - with)); if (Could(way, same)) could += chance; return false; });
             if (s.Wave) { Array.Clear(Each, 0, Each.Length); Each[Math.Max(0, Math.Min(Top, now.Difficulty))] = Fits; }        // the game knows more about that than can be counted here
             if (Fits > 0) return; var can = Enumerable.Range(0, Top + 1).Where(d => Each[d] > 0).ToList();
             Missing = can.Count == 0 ? Words.Of("지금 설정으로는 나올 수 있는 조합이 없습니다.", "Nothing fits together with these settings.") : Words.Of($"이 설정으로는 난이도가 {Span(can, "~")}만 나옵니다.", $"These settings only give a difficulty of {Span(can, "-")}.");
@@ -56,27 +58,25 @@ namespace SpiritIslandRandomizer
             int one = D(first, level), two = D(second, secondLevel); return second == null ? one : Math.Max(one, two) + (int)Math.Round(Math.Min(one, two) * .625f);
         }
 
-        /// <summary>Everything that can come, until it is enough. Whether there are tokens is only asked where it matters.</summary>
-        private void All(Func<Way, Same, bool, double, bool> each)
+        /// <summary>Everything that can come, until it is enough.</summary>
+        private void All(Func<Way, Same, double, bool> each)
         {
-            foreach (var way in ways) foreach (var same in foes)
-            {
-                double chance = way.Chance * (way.Thematic ? same.Thematic / thematic : same.Balanced / balanced); if (chance <= 0) continue;
-                if (s.Tokens || same.Tokens || !way.Thematic) { if (each(way, same, s.Tokens || same.Tokens, chance)) return; continue; }
-                double need = tokens[way.Spirits]; if (need > 0 && each(way, same, true, chance * need) || need < 1 && each(way, same, false, chance * (1 - need))) return;
-            }
+            foreach (var way in ways) foreach (var same in foes) { double chance = way.Chance * (way.Thematic ? same.Thematic / thematic : same.Balanced / balanced); if (chance > 0 && each(way, same, chance)) return; }
         }
+        /// <summary>How likely there are tokens with it. The spirits decide about that, and it only matters on the thematic map: that is more difficult without.</summary>
+        private double Tokens(Way way, Same same) => s.Tokens || same.Tokens ? 1 : way.Thematic ? tokens[way.Spirits] : 0;
+        /// <summary>Whether it can have a difficulty that is wanted.</summary>
+        private bool Could(Way way, Same same) { double with = Tokens(way, same); return with > 0 && Wanted(Of(way, same, true)) || with < 1 && Wanted(Of(way, same, false)); }
 
         public Setup Next(Random random)
         {
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < 5000; i++)
             {
-                double at = random.NextDouble() * Fits; Way way = default; Same same = null; bool with = false; All((w, f, t, chance) => { if (!Wanted(Of(w, f, t))) return false; way = w; same = f; with = t; at -= chance; return at < 0; });
-                var to = new Setup { Scenario = way.Scenario?.Id, Thematic = way.Thematic, Difficulty = s.Wave ? now.Difficulty : Of(way, same, with) };
-                var who = Pick(same.All, f => way.Thematic && f.Inland && soft ? 0 : f.Chance, random); to.Adversary = who.First; to.Level = who.Level; to.Second = who.Second; to.SecondLevel = who.SecondLevel;
-                // the spirits have to go with what has been drawn: with tokens or without
-                bool asks = way.Thematic && !s.Tokens && !same.Tokens; for (int k = 0; k < 2000; k++) { to.Seats = Sit(way.Spirits, random); if (to.Seats == null || !asks || Needs(to.Seats) == with) break; if (k == 1999) to.Seats = null; }
-                if (to.Seats == null) continue; to.Tokens = s.Tokens || same.Tokens || Needs(to.Seats);
+                double at = random.NextDouble() * could; Way way = default; Same same = null; All((w, f, chance) => { if (!Could(w, f)) return false; way = w; same = f; at -= chance; return at < 0; });
+                // When it is too easy or too difficult with these spirits, all of it is drawn again. With other spirits only, some of them would come more often than they should.
+                var seats = Sit(way.Spirits, random); if (seats == null) continue; bool with = s.Tokens || same.Tokens || Needs(seats); int difficulty = Of(way, same, with); if (!Wanted(difficulty)) continue;
+                var who = Pick(same.All, f => way.Thematic && f.Inland && soft ? 0 : f.Chance, random);
+                var to = new Setup { Seats = seats, Scenario = way.Scenario?.Id, Thematic = way.Thematic, Tokens = with, Difficulty = s.Wave ? now.Difficulty : difficulty, Adversary = who.First, Level = who.Level, Second = who.Second, SecondLevel = who.SecondLevel };
                 if (mapped) { to.Boards = now.Boards.ToList(); to.Layout = now.Layout?.ToList(); } else Island(way, to, random);
                 return to;
             }
@@ -298,8 +298,8 @@ namespace SpiritIslandRandomizer
 
         private static bool Needs(List<Seat> seats) => seats.Any(x => Facts.Aspect(x.Spirit, x.Aspect)?.Tokens ?? false);
         /// <summary>
-        /// How likely so many spirits need the tokens. It is counted in some draws, always the same ones, so that the number does not flicker, and kept as long as
-        /// nothing about the spirits changes.
+        /// About how likely so many spirits need the tokens, for what the window shows. It is counted in some draws, always the same ones, so that the number does not flicker, and
+        /// kept as long as nothing about the spirits changes.
         /// </summary>
         private double Need(int n)
         {
