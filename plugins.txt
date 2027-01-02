@@ -39,9 +39,10 @@ file: SpiritIslandRandomizer.dll
 name: 무작위 선택기
 about: 새 게임 화면에서 주사위를 굴려 정령, 지도, 적대국, 시나리오를 정한 확률대로 뽑습니다.
 offer: yes
-version: 1.0.0
-zip: https://github.com/yeshjho/SpiritIslandPlugins/releases/download/randomizer-1.0.0/SpiritIslandRandomizer.zip
-sha256: 545636e93f24a6e9aa0bd37b9f9fef3fc6c368326cf327874bf2602756f6d5e9
+version: 1.0.1
+zip: https://github.com/yeshjho/SpiritIslandPlugins/releases/download/randomizer-1.0.1/SpiritIslandRandomizer.zip
+sha256: 15c06c41c47fd22999afa5cca82bd3589fe458b6f07172902738e2b8d7f6b904
+1.0.1: - 플레이 옵션에서 확장을 모두 꺼 두었을 때, 테마 지도도 나오게 하면 일부 정령이 조금 더 자주 나오던 문제를 고쳤습니다.
 1.0.0: - 처음 나온 판입니다.
 
 [yeshjho.spiritisland.replay]
